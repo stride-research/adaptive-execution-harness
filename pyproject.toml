@@ -5,7 +5,7 @@ description = "Adaptive Execution Harness: adaptive execution of agentic scienti
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 dependencies = [
-    "pydantic>=2.14.4",
+    "pydantic>=2.14.1",
 ]
 
 [dependency-groups]
