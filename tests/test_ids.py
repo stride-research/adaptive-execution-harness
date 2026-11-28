@@ -1,5 +1,7 @@
 """Tests for the contract identifiers: forms, round trips, hashing, ordering, validation."""
 
+from dataclasses import FrozenInstanceError
+
 import pytest
 from pydantic import ValidationError
 
@@ -70,7 +72,7 @@ def test_ordering_across_types_raises() -> None:
 
 def test_frozen() -> None:
     tid = TaskId.build("dock", "run", 1)
-    with pytest.raises(ValidationError):
+    with pytest.raises(FrozenInstanceError):
         tid.n = 2  # type: ignore[misc]
 
 

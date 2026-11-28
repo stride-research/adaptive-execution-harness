@@ -3,50 +3,26 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated, Any, ClassVar
+from typing import Annotated, ClassVar
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import ConfigDict, Field, StringConstraints
+from pydantic.dataclasses import dataclass
 
+# A "slug" is a name limited to lowercase letters, digits and underscores. No hyphens, so
+# "-" can safely separate the parts of an id.
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]+$")]
 
+_STRICT = ConfigDict(strict=True)  # no silent conversion, e.g. n="3" is rejected
 _TASK_RE = re.compile(r"^t-([a-z0-9_]+)-([a-z0-9_]+)-(\d+)$")
 _ATTEMPT_RE = re.compile(r"^(t-.+)-a(\d+)$")
 
 
-class _Id(BaseModel):
-    """Immutable, hashable, strictly typed base with ordering by field order."""
-
-    model_config = ConfigDict(frozen=True, strict=True)
-
-    def _key(self) -> tuple[Any, ...]:
-        """Return the tuple used for ordering.
-
-        Returns:
-            The field values in declaration order.
-        """
-        return tuple(getattr(self, name) for name in type(self).model_fields)
-
-    def _check(self, other: object) -> tuple[Any, ...]:
-        if type(other) is not type(self):
-            raise TypeError(f"cannot order {type(self).__name__} against {type(other).__name__}")
-        assert isinstance(other, _Id)
-        return other._key()
-
-    def __lt__(self, other: object) -> bool:
-        return self._key() < self._check(other)
-
-    def __le__(self, other: object) -> bool:
-        return self._key() <= self._check(other)
-
-    def __gt__(self, other: object) -> bool:
-        return self._key() > self._check(other)
-
-    def __ge__(self, other: object) -> bool:
-        return self._key() >= self._check(other)
-
-
-class TaskId(_Id):
+@dataclass(frozen=True, order=True, config=_STRICT)
+class TaskId:
     """Logical task identity, ``t-{stage}-{scope}-{n}``.
+
+    ``order=True`` compares fields in declaration order: stage and scope as text, ``n`` as a
+    number.
 
     Attributes:
         stage: Pipeline stage, lowercase letters, digits and underscores.
@@ -97,7 +73,8 @@ class TaskId(_Id):
         return f"t-{self.stage}-{self.scope}-{self.n}"
 
 
-class AttemptId(_Id):
+@dataclass(frozen=True, order=True, config=_STRICT)
+class AttemptId:
     """One execution attempt of a task, ``{task}-a{k}``.
 
     Attributes:
@@ -130,7 +107,8 @@ class AttemptId(_Id):
         return f"{self.task}-a{self.k}"
 
 
-class ResultId(_Id):
+@dataclass(frozen=True, order=True, config=_STRICT)
+class ResultId:
     """Final resolution of one attempt after it was enacted and dispatched, ``r-...-a{k}``.
 
     Attributes:
@@ -156,13 +134,14 @@ class ResultId(_Id):
         """
         if not text.startswith(cls._PREFIX):
             raise ValueError(f"not a result id: {text!r}")
-        return cls(attempt=AttemptId.parse("t-" + text[len(cls._PREFIX) :]))
+        return cls(attempt=AttemptId.parse("t-" + text.removeprefix(cls._PREFIX)))
 
     def __str__(self) -> str:
-        return self._PREFIX + str(self.attempt)[len("t-") :]
+        return self._PREFIX + str(self.attempt).removeprefix("t-")
 
 
-class ProposalId(_Id):
+@dataclass(frozen=True, order=True, config=_STRICT)
+class ProposalId:
     """Controller-minted proposal id. AEH only wraps it and never inspects its format.
 
     Attributes:

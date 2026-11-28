@@ -1,0 +1,99 @@
+"""Tests for the event envelope: construction, JSON round trip, clock pair, reserved types."""
+
+from dataclasses import FrozenInstanceError, replace
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from aeh.observe.events import RESERVED, Event, EventType, dump_event, load_event
+
+
+def make(**over: Any) -> Event:
+    base: dict[str, Any] = {
+        "event_id": "e1",
+        "event_type": EventType.PAYLOAD_START,
+        "run_id": "run-1",
+        "source": "worker",
+        "schema_version": 1,
+        "host": "node042",
+        "pid": 4242,
+        "clock_id": "node042:boot-2c",
+        "counter": 0,
+        "t_mono": 9_100_000_000,
+        "t_utc": datetime(2026, 11, 28, 10, 0, tzinfo=UTC),
+        "t_received": None,
+        "attrs": {"attempt_id": "t-dock-dock1-3-a1"},
+    }
+    base.update(over)
+    return Event(**base)
+
+
+@pytest.mark.parametrize("etype", [t for t in EventType if t not in RESERVED])
+def test_json_round_trip_every_implemented_type(etype: EventType) -> None:
+    event = make(event_type=etype)
+    assert load_event(dump_event(event)) == event
+
+
+def test_dump_is_a_single_line() -> None:
+    assert "\n" not in dump_event(make())
+
+
+def test_frozen() -> None:
+    with pytest.raises(FrozenInstanceError):
+        make().counter = 5  # type: ignore[misc]
+
+
+def test_asyncflow_style_event_has_no_monotonic_clock() -> None:
+    event = make(source="asyncflow", clock_id=None, t_mono=None)
+    assert load_event(dump_event(event)) == event
+
+
+def test_clock_fields_must_be_set_together() -> None:
+    with pytest.raises(ValidationError):
+        make(clock_id=None)
+    with pytest.raises(ValidationError):
+        make(t_mono=None)
+
+
+@pytest.mark.parametrize("etype", sorted(RESERVED))
+def test_reserved_types_cannot_be_emitted(etype: EventType) -> None:
+    with pytest.raises(NotImplementedError):
+        make(event_type=etype)
+
+
+def test_reserved_set_is_registered_in_the_enum() -> None:
+    assert {t.value for t in RESERVED} == {
+        "proposal_decided",
+        "proposal_enacted",
+        "cancel_requested",
+        "cancel_effective",
+    }
+
+
+def test_rejects_wrong_schema_version_and_negative_fields() -> None:
+    with pytest.raises(ValidationError):
+        make(schema_version=2)
+    with pytest.raises(ValidationError):
+        make(counter=-1)
+    with pytest.raises(ValidationError):
+        make(pid=-1)
+
+
+def test_strict_rejects_string_pid_and_unknown_type_string() -> None:
+    with pytest.raises(ValidationError):
+        make(pid="12")
+    with pytest.raises(ValidationError):
+        make(event_type="created")
+
+
+def test_attrs_hold_plain_values_only() -> None:
+    with pytest.raises(ValidationError):
+        make(attrs={"x": [1, 2]})
+    assert make(attrs={"n": 0, "ok": False, "none": None}).attrs["n"] == 0
+
+
+def test_replace_keeps_validation() -> None:
+    with pytest.raises(ValidationError):
+        replace(make(), counter=-5)
