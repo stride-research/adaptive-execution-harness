@@ -8,7 +8,7 @@ from aeh.contract.ids import AttemptId, ProposalId, ResultId, TaskId
 
 def test_task_id_form_and_round_trip() -> None:
     tid = TaskId.build("dock", "dock1", 3)
-    assert str(tid) == "t-dock-dock1-03"
+    assert str(tid) == "t-dock-dock1-3"
     assert TaskId.parse(str(tid)) == tid
 
 
@@ -20,13 +20,13 @@ def test_wide_index_round_trip() -> None:
 
 def test_attempt_id_form_and_round_trip() -> None:
     aid = AttemptId(task=TaskId.build("dock", "dock1", 3), k=2)
-    assert str(aid) == "t-dock-dock1-03-a2"
+    assert str(aid) == "t-dock-dock1-3-a2"
     assert AttemptId.parse(str(aid)) == aid
 
 
 def test_result_id_form_and_round_trip() -> None:
     rid = ResultId(attempt=AttemptId(task=TaskId.build("dock", "dock1", 3), k=2))
-    assert str(rid) == "r-dock-dock1-03-a2"
+    assert str(rid) == "r-dock-dock1-3-a2"
     assert ResultId.parse(str(rid)) == rid
 
 
@@ -50,10 +50,10 @@ def test_ordering_is_numeric_on_n_and_lexicographic_on_names() -> None:
         TaskId.build("dock", "dock1", 5),
     ]
     assert [str(i) for i in sorted(ids)] == [
-        "t-dock-dock1-05",
-        "t-dock-run-02",
+        "t-dock-dock1-5",
+        "t-dock-run-2",
         "t-dock-run-10",
-        "t-fold-run-01",
+        "t-fold-run-1",
     ]
 
 
@@ -88,7 +88,7 @@ def test_strict_int_rejects_string_index() -> None:
         TaskId(stage="dock", scope="run", n="3")  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("text", ["t-dock-03", "dock-run-01", "t-dock-run-1", "t-Dock-run-01", ""])
+@pytest.mark.parametrize("text", ["t-dock-03", "dock-run-1", "t-dock-run-x", "t-Dock-run-1", ""])
 def test_task_parse_rejects_malformed(text: str) -> None:
     with pytest.raises(ValueError):
         TaskId.parse(text)
@@ -98,9 +98,9 @@ def test_attempt_rejects_zero_and_malformed() -> None:
     with pytest.raises(ValidationError):
         AttemptId(task=TaskId.build("dock", "run", 1), k=0)
     with pytest.raises(ValueError):
-        AttemptId.parse("t-dock-run-01")
+        AttemptId.parse("t-dock-run-1")
     with pytest.raises(ValueError):
-        ResultId.parse("t-dock-run-01-a1")
+        ResultId.parse("t-dock-run-1-a1")
 
 
 def test_proposal_rejects_empty() -> None:

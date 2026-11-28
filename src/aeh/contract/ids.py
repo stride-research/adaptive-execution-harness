@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]+$")]
 
-_TASK_RE = re.compile(r"^t-([a-z0-9_]+)-([a-z0-9_]+)-(\d{2,})$")
+_TASK_RE = re.compile(r"^t-([a-z0-9_]+)-([a-z0-9_]+)-(\d+)$")
 _ATTEMPT_RE = re.compile(r"^(t-.+)-a(\d+)$")
 
 
@@ -46,7 +46,7 @@ class _Id(BaseModel):
 
 
 class TaskId(_Id):
-    """Logical task identity, ``t-{stage}-{scope}-{nn}``.
+    """Logical task identity, ``t-{stage}-{scope}-{n}``.
 
     Attributes:
         stage: Pipeline stage, lowercase letters, digits and underscores.
@@ -80,7 +80,7 @@ class TaskId(_Id):
         """Parse the canonical string form.
 
         Args:
-            text: A string such as ``t-dock-dock1-03``.
+            text: A string such as ``t-dock-dock1-3``.
 
         Returns:
             The task id.
@@ -94,7 +94,7 @@ class TaskId(_Id):
         return cls(stage=match[1], scope=match[2], n=int(match[3]))
 
     def __str__(self) -> str:
-        return f"t-{self.stage}-{self.scope}-{self.n:02d}"
+        return f"t-{self.stage}-{self.scope}-{self.n}"
 
 
 class AttemptId(_Id):
@@ -113,7 +113,7 @@ class AttemptId(_Id):
         """Parse the canonical string form.
 
         Args:
-            text: A string such as ``t-dock-dock1-03-a2``.
+            text: A string such as ``t-dock-dock1-3-a2``.
 
         Returns:
             The attempt id.
@@ -146,7 +146,7 @@ class ResultId(_Id):
         """Parse the canonical string form.
 
         Args:
-            text: A string such as ``r-dock-dock1-03-a2``.
+            text: A string such as ``r-dock-dock1-3-a2``.
 
         Returns:
             The result id.
