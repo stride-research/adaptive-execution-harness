@@ -4,7 +4,9 @@ version = "0.0.1"
 description = "Adaptive Execution Harness: adaptive execution of agentic scientific workflows."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
-dependencies = []
+dependencies = [
+    "pydantic>=2.14.4",
+]
 
 [dependency-groups]
 dev = [
@@ -28,6 +30,7 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "D"]
+ignore = ["D105"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
