@@ -26,14 +26,22 @@ class EventType(StrEnum):
     PAYLOAD_START = "payload_start"  # science function begins, inside the worker
     PAYLOAD_FINISH = "payload_finish"  # science function ends, inside the worker
     RESULT_AVAILABLE = "result_available"  # result reached the parent
-    TERMINAL = "terminal"  # final outcome of the attempt
-    ATTEMPT_FAILED = "attempt_failed"  # one attempt failed (a retry may follow)
+    TERMINAL = "terminal"  # how an attempt ended, once per attempt (attrs["outcome"])
+    ATTEMPT_FAILED = "attempt_failed"  # AEH only, extra to terminal(failed): failure_kind, reason
     STAGE_EVENT = "stage_event"  # inline, stage-defined (name and details in attrs)
     # Registered, not implemented. Names are placeholders until the controller contract fixes them.
     PROPOSAL_DECIDED = "proposal_decided"
     PROPOSAL_ENACTED = "proposal_enacted"
     CANCEL_REQUESTED = "cancel_requested"
     CANCEL_EFFECTIVE = "cancel_effective"
+
+
+class Outcome(StrEnum):
+    """How an attempt ended; the value of ``attrs["outcome"]`` on a terminal event."""
+
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELED = "canceled"
 
 
 RESERVED: frozenset[EventType] = frozenset(

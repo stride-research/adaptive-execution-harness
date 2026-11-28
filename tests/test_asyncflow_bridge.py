@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from aeh.observe.asyncflow_bridge import AsyncFlowBridge, attach
-from aeh.observe.events import Event, EventType, load_event
+from aeh.observe.events import Event, EventType, Outcome, load_event
 from aeh.observe.sink import JsonlSink
 
 
@@ -34,12 +34,12 @@ def collect() -> tuple[AsyncFlowBridge, list[Event]]:
         ("asyncflow.TaskResolved", EventType.READY, None),
         ("TaskSubmitted", EventType.SUBMITTED, None),
         ("TaskStarted", EventType.BACKEND_STARTED, None),
-        ("TaskCompleted", EventType.TERMINAL, "completed"),
-        ("TaskFailed", EventType.TERMINAL, "failed"),
-        ("TaskCanceled", EventType.TERMINAL, "canceled"),
+        ("TaskCompleted", EventType.TERMINAL, Outcome.COMPLETED),
+        ("TaskFailed", EventType.TERMINAL, Outcome.FAILED),
+        ("TaskCanceled", EventType.TERMINAL, Outcome.CANCELED),
     ],
 )
-def test_mapping(name: str, etype: EventType, outcome: str | None) -> None:
+def test_mapping(name: str, etype: EventType, outcome: Outcome | None) -> None:
     bridge, out = collect()
     bridge.on_event(FakeEvent(name))
     (event,) = out
@@ -47,6 +47,12 @@ def test_mapping(name: str, etype: EventType, outcome: str | None) -> None:
     assert event.attrs.get("outcome") == outcome
     assert event.attrs["asyncflow_uid"] == "task.000007"
     assert event.source == "asyncflow"
+
+
+def test_bridge_never_emits_attempt_failed() -> None:
+    bridge, out = collect()
+    bridge.on_event(FakeEvent("TaskFailed"))
+    assert [e.event_type for e in out] == [EventType.TERMINAL]
 
 
 def test_unmapped_types_are_ignored() -> None:

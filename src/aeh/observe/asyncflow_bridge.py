@@ -14,7 +14,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-from aeh.observe.events import SCHEMA_VERSION, AttrValue, Event, EventType
+from aeh.observe.events import SCHEMA_VERSION, AttrValue, Event, EventType, Outcome
 
 SOURCE = "asyncflow"
 
@@ -24,9 +24,9 @@ _MAP: dict[str, tuple[EventType, dict[str, AttrValue]]] = {
     "asyncflow.TaskResolved": (EventType.READY, {}),
     "TaskSubmitted": (EventType.SUBMITTED, {}),
     "TaskStarted": (EventType.BACKEND_STARTED, {}),
-    "TaskCompleted": (EventType.TERMINAL, {"outcome": "completed"}),
-    "TaskFailed": (EventType.TERMINAL, {"outcome": "failed"}),
-    "TaskCanceled": (EventType.TERMINAL, {"outcome": "canceled"}),
+    "TaskCompleted": (EventType.TERMINAL, {"outcome": Outcome.COMPLETED.value}),
+    "TaskFailed": (EventType.TERMINAL, {"outcome": Outcome.FAILED.value}),
+    "TaskCanceled": (EventType.TERMINAL, {"outcome": Outcome.CANCELED.value}),
 }
 
 
