@@ -1,0 +1,56 @@
+"""JSONL sink: appends one event per line to a file. One writer per file."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import IO
+
+from aeh.observe.events import Event, dump_event
+
+log = logging.getLogger(__name__)
+
+
+class JsonlSink:
+    """Append-only JSONL writer for one source process.
+
+    A failed write is counted and logged, never raised, so observation cannot break the run. The
+    event counter in the envelope then shows the gap to any reader.
+
+    Attributes:
+        path: The file being written.
+        dropped: Number of events that could not be written.
+    """
+
+    def __init__(self, path: Path) -> None:
+        """Open the file for appending, creating parent directories.
+
+        Args:
+            path: Destination file, e.g. ``<out_dir>/events/handle.jsonl``.
+        """
+        self.path = path
+        self.dropped = 0
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._fh: IO[str] | None = path.open("a", encoding="utf-8")
+
+    def write(self, event: Event) -> None:
+        """Append one event and flush, so a crash loses at most the last line.
+
+        Args:
+            event: The event to write.
+        """
+        if self._fh is None:
+            self.dropped += 1
+            return
+        try:
+            self._fh.write(dump_event(event) + "\n")
+            self._fh.flush()
+        except OSError as exc:
+            self.dropped += 1
+            log.warning("event dropped, cannot write %s: %s", self.path, exc)
+
+    def close(self) -> None:
+        """Close the file. Later writes count as dropped."""
+        if self._fh is not None:
+            self._fh.close()
+            self._fh = None
