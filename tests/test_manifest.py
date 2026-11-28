@@ -9,15 +9,16 @@ from pydantic import ValidationError
 from aeh.observe.manifest import (
     Backend,
     CacheState,
+    Checkout,
+    CheckoutState,
     Policy,
-    Rev,
     build_manifest,
-    parse_provenance,
+    read_env_snapshot,
     sha256_file,
     write_manifest,
 )
 
-PROVENANCE = """# Written by run_sbatch.sh before main.py starts.
+SNAPSHOT = """# Written by run_sbatch.sh before main.py starts.
 host=haskell
 slurm_job_id=38743
 checkout.cnio_usecase=3848660 clean /home/u/cnio_usecase
@@ -32,28 +33,28 @@ dragonhpc==0.13
 
 
 @pytest.fixture
-def prov_file(tmp_path: Path) -> Path:
-    """A sample provenance file."""
-    path = tmp_path / "provenance.txt"
-    path.write_text(PROVENANCE)
+def snap_file(tmp_path: Path) -> Path:
+    """A sample snapshot file."""
+    path = tmp_path / "env_snapshot.txt"
+    path.write_text(SNAPSHOT)
     return path
 
 
-def test_parse_provenance(prov_file: Path) -> None:
+def test_read_env_snapshot(snap_file: Path) -> None:
     """Facts, checkouts (including bad states) and pins are all read."""
-    prov = parse_provenance(prov_file)
-    assert prov.facts["host"] == "haskell"
-    assert prov.checkouts["CageFlow"].state == "dirty"
-    assert prov.checkouts["ProteinBuilder"].state == "not-a-git-checkout"
-    assert prov.pins["radical.asyncflow"] == "0.5.1"
+    snap = read_env_snapshot(snap_file)
+    assert snap.facts["host"] == "haskell"
+    assert snap.checkouts["CageFlow"].state == CheckoutState.DIRTY
+    assert snap.checkouts["ProteinBuilder"].state == CheckoutState.NOT_A_GIT_CHECKOUT
+    assert snap.pins["radical.asyncflow"] == "0.5.1"
 
 
 def test_malformed_checkout_raises(tmp_path: Path) -> None:
     """A checkout line without three fields is an error, not a guess."""
-    path = tmp_path / "provenance.txt"
+    path = tmp_path / "env_snapshot.txt"
     path.write_text("checkout.x=abc clean\n")
     with pytest.raises(ValueError, match="malformed"):
-        parse_provenance(path)
+        read_env_snapshot(path)
 
 
 def test_sha256_tracks_content(tmp_path: Path) -> None:
@@ -66,15 +67,15 @@ def test_sha256_tracks_content(tmp_path: Path) -> None:
     assert sha256_file(path) != first
 
 
-def test_build_and_write(prov_file: Path, tmp_path: Path) -> None:
+def test_build_and_write(snap_file: Path, tmp_path: Path) -> None:
     """The manifest keeps the config name and hash, never its contents."""
     cfg = tmp_path / "config.json"
     cfg.write_text('{"prescore_chunks": 8}')
     manifest = build_manifest(
         config="S",
         config_path=cfg,
-        provenance=parse_provenance(prov_file),
-        aeh=Rev(sha="e18e073", state="clean", root="/aeh"),
+        snapshot=read_env_snapshot(snap_file),
+        aeh=Checkout(sha="e18e073", state=CheckoutState.CLEAN, root="/aeh"),
         seeds={"rosetta": 20260831},
         request={"partition": "stride-priority"},
         policy=Policy(limit=None),
@@ -89,7 +90,7 @@ def test_build_and_write(prov_file: Path, tmp_path: Path) -> None:
     assert out["revisions"]["packages"]["dragonhpc"] == "0.13"
 
 
-def test_manifest_is_frozen_and_validates_letter(prov_file: Path, tmp_path: Path) -> None:
+def test_manifest_is_frozen_and_validates_letter(snap_file: Path, tmp_path: Path) -> None:
     """An unknown configuration letter is rejected."""
     cfg = tmp_path / "c.json"
     cfg.write_text("{}")
@@ -97,11 +98,19 @@ def test_manifest_is_frozen_and_validates_letter(prov_file: Path, tmp_path: Path
         build_manifest(
             config="X",  # type: ignore[arg-type]
             config_path=cfg,
-            provenance=parse_provenance(prov_file),
-            aeh=Rev(sha="x", state="clean", root="/"),
+            snapshot=read_env_snapshot(snap_file),
+            aeh=Checkout(sha="x", state=CheckoutState.CLEAN, root="/"),
             seeds={},
             request={},
             policy=Policy(limit=None),
             backend=Backend(name="b"),
             cache=CacheState(cache="unknown", warmup=False),
         )
+
+
+def test_unknown_checkout_state_raises(tmp_path: Path) -> None:
+    """A state outside the four defined ones is an error."""
+    path = tmp_path / "env_snapshot.txt"
+    path.write_text("checkout.x=abc weird /home/u/x\n")
+    with pytest.raises(ValueError, match="unknown checkout state"):
+        read_env_snapshot(path)

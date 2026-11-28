@@ -4,66 +4,76 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import field
+from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import ConfigDict, TypeAdapter
+from pydantic.dataclasses import dataclass
 
 ConfigLetter = Literal["S", "A", "H", "D", "G"]
-RevState = Literal["clean", "dirty", "not-a-git-checkout", "missing"]
 _FREEZE_MARK = "[pip freeze --all]"
 _PACKAGES = ("radical.asyncflow", "rhapsody-py", "dragonhpc")
+_STRICT = ConfigDict(strict=True, extra="forbid")
 
 
-class _Frozen(BaseModel):
-    """Immutable, strictly typed base for manifest sections."""
+class CheckoutState(StrEnum):
+    """State of one source checkout when the run started."""
 
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    CLEAN = "clean"  # git reported a commit and no modified tracked files
+    DIRTY = "dirty"  # git reported a commit, but tracked files differ from it (uncommitted code)
+    NOT_A_GIT_CHECKOUT = "not-a-git-checkout"  # directory exists but git could not read it
+    MISSING = "missing"  # the directory does not exist
 
 
-class Rev(_Frozen):
-    """One checkout as recorded by provenance.txt.
+@dataclass(frozen=True, config=_STRICT)
+class Checkout:
+    """One source checkout, as recorded by env_snapshot.txt.
 
     Attributes:
         sha: Commit hash, or ``none`` when git could not report one.
-        state: ``clean``, ``dirty`` (tracked files modified) or why no state exists.
+        state: Whether the tree matched that commit, or why that is unknown.
         root: Repository root on the machine that ran.
     """
 
     sha: str
-    state: RevState
+    state: CheckoutState
     root: str
 
 
-class Provenance(_Frozen):
-    """Parsed provenance.txt.
+@dataclass(frozen=True, config=_STRICT)
+class EnvSnapshot:
+    """Parsed env_snapshot.txt, the environment the run script recorded before starting.
 
     Attributes:
         facts: Plain ``key=value`` lines (host, slurm_job_id, python, ...).
-        checkouts: One ``Rev`` per ``checkout.<name>`` line.
+        checkouts: One ``Checkout`` per ``checkout.<name>`` line.
         pins: Package versions from the ``pip freeze`` section.
     """
 
     facts: dict[str, str]
-    checkouts: dict[str, Rev]
+    checkouts: dict[str, Checkout]
     pins: dict[str, str]
 
 
-class Revisions(_Frozen):
+@dataclass(frozen=True, config=_STRICT)
+class Revisions:
     """Exact code versions of the run.
 
     Attributes:
         aeh: The harness checkout.
-        checkouts: ``cnio_usecase``, ``CageFlow``, ``ProteinBuilder`` and the rest of provenance.
+        checkouts: ``cnio_usecase``, ``CageFlow``, ``ProteinBuilder`` and the rest of the snapshot.
         packages: asyncflow, rhapsody and dragon versions, ``None`` if not installed.
     """
 
-    aeh: Rev
-    checkouts: dict[str, Rev]
+    aeh: Checkout
+    checkouts: dict[str, Checkout]
     packages: dict[str, str | None]
 
 
-class Hardware(_Frozen):
+@dataclass(frozen=True, config=_STRICT)
+class Hardware:
     """Where the run executed and what was requested.
 
     Attributes:
@@ -77,7 +87,8 @@ class Hardware(_Frozen):
     request: dict[str, str]
 
 
-class Policy(_Frozen):
+@dataclass(frozen=True, config=_STRICT)
+class Policy:
     """Admission policy settings.
 
     Attributes:
@@ -86,10 +97,11 @@ class Policy(_Frozen):
     """
 
     limit: int | None
-    extra: dict[str, str] = {}
+    extra: dict[str, str] = field(default_factory=dict)
 
 
-class Backend(_Frozen):
+@dataclass(frozen=True, config=_STRICT)
+class Backend:
     """Execution backend facts.
 
     Attributes:
@@ -98,10 +110,11 @@ class Backend(_Frozen):
     """
 
     name: str
-    facts: dict[str, str] = {}
+    facts: dict[str, str] = field(default_factory=dict)
 
 
-class CacheState(_Frozen):
+@dataclass(frozen=True, config=_STRICT)
+class CacheState:
     """Cache and warmup state at run start.
 
     Attributes:
@@ -113,7 +126,8 @@ class CacheState(_Frozen):
     warmup: bool
 
 
-class RunManifest(_Frozen):
+@dataclass(frozen=True, config=_STRICT)
+class RunManifest:
     """Everything needed to tell two runs apart.
 
     Attributes:
@@ -154,22 +168,22 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def parse_provenance(path: Path) -> Provenance:
-    """Parse a provenance.txt written by run_sbatch.sh.
+def read_env_snapshot(path: Path) -> EnvSnapshot:
+    """Parse an env_snapshot.txt written by run_sbatch.sh.
 
     Args:
-        path: Location of provenance.txt.
+        path: Location of env_snapshot.txt.
 
     Returns:
-        Host facts, one ``Rev`` per checkout and the pinned package versions.
+        Host facts, one ``Checkout`` per checkout line and the pinned package versions.
 
     Raises:
         FileNotFoundError: If the file is missing.
-        ValueError: If a checkout line does not have ``sha state root``.
+        ValueError: If a checkout line is malformed or has an unknown state.
     """
     head, _, freeze = path.read_text().partition(_FREEZE_MARK)
     facts: dict[str, str] = {}
-    checkouts: dict[str, Rev] = {}
+    checkouts: dict[str, Checkout] = {}
     for line in head.splitlines():
         if line.startswith("#") or "=" not in line:
             continue
@@ -182,33 +196,34 @@ def parse_provenance(path: Path) -> Provenance:
         if len(parts) != 3:
             raise ValueError(f"malformed checkout line for {name}: {line!r}")
         sha, state, root = parts
-        if state not in ("clean", "dirty", "not-a-git-checkout", "missing"):
-            raise ValueError(f"unknown checkout state {state!r} for {name}")
-        checkouts[name] = Rev(sha=sha, state=state, root=root)  # type: ignore[arg-type]
+        try:
+            checkouts[name] = Checkout(sha=sha, state=CheckoutState(state), root=root)
+        except ValueError as err:
+            raise ValueError(f"unknown checkout state {state!r} for {name}") from err
     pins = dict(
         line.split("==", 1) for line in freeze.splitlines() if "==" in line and " " not in line
     )
-    return Provenance(facts=facts, checkouts=checkouts, pins=pins)
+    return EnvSnapshot(facts=facts, checkouts=checkouts, pins=pins)
 
 
 def build_manifest(
     *,
     config: ConfigLetter,
     config_path: Path,
-    provenance: Provenance,
-    aeh: Rev,
+    snapshot: EnvSnapshot,
+    aeh: Checkout,
     seeds: dict[str, int],
     request: dict[str, str],
     policy: Policy,
     backend: Backend,
     cache: CacheState,
 ) -> RunManifest:
-    """Assemble a manifest, reusing what provenance already recorded.
+    """Assemble a manifest, reusing what the environment snapshot already recorded.
 
     Args:
         config: Experiment configuration letter.
         config_path: Config file the run used. Only its name and hash are kept.
-        provenance: Parsed provenance.txt.
+        snapshot: Parsed env_snapshot.txt.
         aeh: The harness checkout, which run_sbatch.sh does not record.
         seeds: Seed mapping by stable task or stage name.
         request: Allocation request as submitted.
@@ -219,16 +234,16 @@ def build_manifest(
     Returns:
         The run manifest.
     """
-    slurm_id = provenance.facts.get("slurm_job_id")
+    slurm_id = snapshot.facts.get("slurm_job_id")
     hardware = Hardware(
-        host=provenance.facts.get("host"),
+        host=snapshot.facts.get("host"),
         slurm_job_id=None if slurm_id in (None, "none") else slurm_id,
         request=request,
     )
     revisions = Revisions(
         aeh=aeh,
-        checkouts=provenance.checkouts,
-        packages={name: provenance.pins.get(name) for name in _PACKAGES},
+        checkouts=snapshot.checkouts,
+        packages={name: snapshot.pins.get(name) for name in _PACKAGES},
     )
     return RunManifest(
         config=config,
@@ -253,6 +268,7 @@ def write_manifest(manifest: RunManifest, out_dir: Path) -> Path:
     Returns:
         Path of the written file.
     """
+    data = TypeAdapter(RunManifest).dump_python(manifest, mode="json")
     path = out_dir / "manifest.json"
-    path.write_text(json.dumps(manifest.model_dump(), indent=2, sort_keys=True) + "\n")
+    path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
     return path
