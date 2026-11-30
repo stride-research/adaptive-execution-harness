@@ -62,12 +62,10 @@ class Versions:
     """Exact code versions of the run.
 
     Attributes:
-        aeh: The harness checkout.
-        checkouts: ``cnio_usecase``, ``CageFlow``, ``ProteinBuilder`` and the rest of the snapshot.
+        checkouts: Every checkout in the snapshot, e.g. ``aeh``, ``cnio_usecase``, ``CageFlow``.
         packages: asyncflow, rhapsody and dragon versions, ``None`` if not installed.
     """
 
-    aeh: Checkout
     checkouts: dict[str, Checkout]
     packages: dict[str, str | None]
 
@@ -198,7 +196,6 @@ def build_manifest(
     config: ConfigLetter,
     config_path: Path,
     snapshot: EnvSnapshot,
-    aeh: Checkout,
     seeds: dict[str, int],
     request: dict[str, str],
     backend: Backend,
@@ -210,8 +207,7 @@ def build_manifest(
     Args:
         config: Experiment configuration letter.
         config_path: Config file the run used. Only its name and hash are kept.
-        snapshot: Parsed env_snapshot.txt.
-        aeh: The harness checkout, which run_sbatch.sh does not record.
+        snapshot: Parsed env_snapshot.txt. Must contain a ``checkout.aeh`` line.
         seeds: Seed mapping by stable task or stage name.
         request: Allocation request as submitted.
         backend: Execution backend facts.
@@ -220,7 +216,12 @@ def build_manifest(
 
     Returns:
         The run manifest.
+
+    Raises:
+        ValueError: If the snapshot has no ``aeh`` checkout.
     """
+    if "aeh" not in snapshot.checkouts:
+        raise ValueError("env snapshot has no checkout.aeh line")
     slurm_id = snapshot.facts.get("slurm_job_id")
     hardware = Hardware(
         host=snapshot.facts.get("host"),
@@ -228,7 +229,6 @@ def build_manifest(
         request=request,
     )
     versions = Versions(
-        aeh=aeh,
         checkouts=snapshot.checkouts,
         packages={name: snapshot.pins.get(name) for name in _PACKAGES},
     )

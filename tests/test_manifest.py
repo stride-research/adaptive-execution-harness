@@ -9,7 +9,6 @@ from pydantic import ValidationError
 from aeh.observe.manifest import (
     Backend,
     CacheState,
-    Checkout,
     CheckoutState,
     build_manifest,
     read_env_snapshot,
@@ -20,6 +19,7 @@ from aeh.observe.manifest import (
 SNAPSHOT = """# Written by run_sbatch.sh before main.py starts.
 host=haskell
 slurm_job_id=38743
+checkout.aeh=b944bba clean /home/u/software/adaptive-execution-harness
 checkout.cnio_usecase=3848660 clean /home/u/cnio_usecase
 checkout.CageFlow=ab12cd dirty /home/u/software/CageFlow
 checkout.ProteinBuilder=none not-a-git-checkout /home/u/software/ProteinBuilder
@@ -74,7 +74,6 @@ def test_build_and_write(snap_file: Path, tmp_path: Path) -> None:
         config="S",
         config_path=cfg,
         snapshot=read_env_snapshot(snap_file),
-        aeh=Checkout(sha="e18e073", state=CheckoutState.CLEAN, root="/aeh"),
         seeds={"rosetta": 20260831},
         request={"partition": "stride-priority"},
         backend=Backend(name="DragonExecutionBackend"),
@@ -97,7 +96,6 @@ def test_manifest_is_frozen_and_validates_letter(snap_file: Path, tmp_path: Path
             config="X",  # type: ignore[arg-type]
             config_path=cfg,
             snapshot=read_env_snapshot(snap_file),
-            aeh=Checkout(sha="x", state=CheckoutState.CLEAN, root="/"),
             seeds={},
             request={},
             backend=Backend(name="b"),
@@ -111,3 +109,21 @@ def test_unknown_checkout_state_raises(tmp_path: Path) -> None:
     path.write_text("checkout.x=abc weird /home/u/x\n")
     with pytest.raises(ValueError, match="unknown checkout state"):
         read_env_snapshot(path)
+
+
+def test_build_requires_an_aeh_checkout(tmp_path: Path) -> None:
+    """A snapshot without ``checkout.aeh`` cannot describe the run."""
+    snap = tmp_path / "env_snapshot.txt"
+    snap.write_text("host=n1\ncheckout.cnio_usecase=abc clean /x\n")
+    cfg = tmp_path / "config.json"
+    cfg.write_text("{}")
+    with pytest.raises(ValueError, match="checkout.aeh"):
+        build_manifest(
+            config="S",
+            config_path=cfg,
+            snapshot=read_env_snapshot(snap),
+            seeds={},
+            request={},
+            backend=Backend(name="B"),
+            cache=CacheState(cache="unknown", warmup=False),
+        )
