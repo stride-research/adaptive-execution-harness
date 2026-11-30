@@ -41,6 +41,7 @@ def test_shared_fields_and_list_attrs_round_trip() -> None:
         task_id="task.000007",
         backend="dragon",
         node="node042",
+        kind="fold",
         attrs={"af.depends_on": ["a", "b"], "af.duration_seconds": 41.2, "ok": True, "x": None},
     )
     assert load_event(dump_event(event)) == event

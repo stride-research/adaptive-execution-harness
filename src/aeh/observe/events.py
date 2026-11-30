@@ -80,6 +80,7 @@ class Event:
         task_id: The emitting source's own task identifier, when the event concerns one task.
         backend: Execution backend the event concerns, when known.
         node: Node the event concerns, when known.
+        kind: What sort of task it is, i.e. the stage or function name (``fold``, ``dock``).
         attrs: Writer-specific details, as scalars or lists of scalars. Source fields keep their
             origin as a key prefix, e.g. ``af.`` for AsyncFlow.
     """
@@ -99,6 +100,7 @@ class Event:
     task_id: str | None = None
     backend: str | None = None
     node: str | None = None
+    kind: str | None = None
     attrs: dict[str, AttrValue] = field(default_factory=dict)
 
     @model_validator(mode="after")

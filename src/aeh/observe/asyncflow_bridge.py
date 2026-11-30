@@ -34,6 +34,9 @@ _MAP: dict[str, tuple[EventType, dict[str, AttrValue]]] = {
     "ResourceUpdate": (EventType.RESOURCE_SAMPLE, {}),
 }
 
+# Key in the source's ``attributes`` that names the task's stage or function. It becomes ``kind``.
+_KIND_KEY = "executable"
+
 # Source fields that land in the envelope instead of attrs.
 _ENVELOPE = frozenset(
     {"event_type", "event_time", "task_id", "backend", "node_id", "attributes", "attrs"}
@@ -84,7 +87,8 @@ def _passthrough(ev: Any) -> dict[str, AttrValue]:
     """Collect every source field that has no envelope slot.
 
     Top-level fields (``duration_seconds``, ``cpu_percent``, ...) and the entries of the source's
-    ``attributes`` dict both become ``af.*`` keys. Fields whose value is None are left out.
+    ``attributes`` dict both become ``af.*`` keys, except the one that becomes ``kind``. Fields
+    whose value is None are left out.
 
     Args:
         ev: A source telemetry event.
@@ -99,9 +103,25 @@ def _passthrough(ev: Any) -> dict[str, AttrValue]:
     source_attrs = getattr(ev, "attributes", None)
     if isinstance(source_attrs, dict):
         for name, value in source_attrs.items():
-            if value is not None:
+            if value is not None and name != _KIND_KEY:
                 out[_key(str(name))] = _attr(value)
     return out
+
+
+def _kind(ev: Any) -> str | None:
+    """Read the task's stage or function name from a source event.
+
+    Args:
+        ev: A source telemetry event.
+
+    Returns:
+        The name, or None when the event has none (an empty name counts as none).
+    """
+    source_attrs = getattr(ev, "attributes", None)
+    if not isinstance(source_attrs, dict):
+        return None
+    name = source_attrs.get(_KIND_KEY)
+    return name if isinstance(name, str) and name else None
 
 
 class AsyncFlowBridge:
@@ -109,7 +129,7 @@ class AsyncFlowBridge:
 
     The events carry only wall-clock time, so ``clock_id`` and ``t_mono`` stay None and ``t_utc``
     comes from the event's own time. ``task_id`` is AsyncFlow's uid, to be joined to an AEH
-    ``TaskId`` later.
+    ``TaskId`` later, and ``kind`` is the function name AsyncFlow reports as ``executable``.
     """
 
     def __init__(self, run_id: str, emit: Callable[[Event], None]) -> None:
@@ -159,6 +179,7 @@ class AsyncFlowBridge:
             task_id=ev.task_id,
             backend=ev.backend,
             node=ev.node_id,
+            kind=_kind(ev),
             attrs=attrs,
         )
         self._counter += 1

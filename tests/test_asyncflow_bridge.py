@@ -109,13 +109,21 @@ def test_shared_fields_go_to_the_envelope_and_the_rest_to_af_attrs() -> None:
     )
     event = out[0]
     assert (event.task_id, event.backend, event.node) == ("task.000007", "dragon", "node042")
+    assert event.kind == "fold"
     assert event.attrs == {
         "outcome": "completed",
         "af.duration_seconds": 41.2,
         "af.workflow_id": "wf-1",
-        "af.executable": "fold",
         "af.depends_on": ["task.000001", "task.000002"],
     }
+
+
+def test_empty_or_missing_executable_gives_no_kind() -> None:
+    bridge, out = collect()
+    bridge.on_event(FakeEvent("TaskCreated", attributes={"executable": ""}))
+    bridge.on_event(FakeEvent("ResourceUpdate", task_id=None, attributes=None))
+    assert [e.kind for e in out] == [None, None]
+    assert all("af.executable" not in e.attrs for e in out)
 
 
 def test_none_values_are_left_out() -> None:
