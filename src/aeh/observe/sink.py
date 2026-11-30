@@ -48,6 +48,9 @@ class JsonlSink:
         try:
             self._fh.write(dump_event(event) + "\n")
             self._fh.flush()
+            # EXPERIMENT: fsync per event is on trial. If its cost shows up in a real run (slow
+            # shared filesystem, high event rate), roll back to the plain flush above, which
+            # still survives a process crash and loses only the last line on a node crash.
             os.fsync(self._fh.fileno())
         except OSError as exc:
             self.dropped += 1
