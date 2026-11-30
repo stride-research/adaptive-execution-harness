@@ -87,7 +87,7 @@ def test_build_and_write(snap_file: Path, tmp_path: Path) -> None:
     assert "prescore_chunks" not in json.dumps(out)
     assert out["policy"]["limit"] is None
     assert out["hardware"]["slurm_job_id"] == "38743"
-    assert out["revisions"]["packages"]["dragonhpc"] == "0.13"
+    assert out["versions"]["packages"]["dragonhpc"] == "0.13"
 
 
 def test_manifest_is_frozen_and_validates_letter(snap_file: Path, tmp_path: Path) -> None:

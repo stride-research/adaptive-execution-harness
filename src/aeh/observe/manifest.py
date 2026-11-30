@@ -58,7 +58,7 @@ class EnvSnapshot:
 
 
 @dataclass(frozen=True, config=_STRICT)
-class Revisions:
+class Versions:
     """Exact code versions of the run.
 
     Attributes:
@@ -134,7 +134,7 @@ class RunManifest:
         config: Experiment configuration letter.
         config_name: File name of the config the run used.
         config_sha256: Hash of that file's bytes.
-        revisions: Code versions.
+        versions: Code versions.
         seeds: Seed mapping, stable task or stage name to seed.
         hardware: Host and allocation request.
         policy: Admission policy settings.
@@ -145,7 +145,7 @@ class RunManifest:
     config: ConfigLetter
     config_name: str
     config_sha256: str
-    revisions: Revisions
+    versions: Versions
     seeds: dict[str, int]
     hardware: Hardware
     policy: Policy
@@ -240,7 +240,7 @@ def build_manifest(
         slurm_job_id=None if slurm_id in (None, "none") else slurm_id,
         request=request,
     )
-    revisions = Revisions(
+    versions = Versions(
         aeh=aeh,
         checkouts=snapshot.checkouts,
         packages={name: snapshot.pins.get(name) for name in _PACKAGES},
@@ -249,7 +249,7 @@ def build_manifest(
         config=config,
         config_name=config_path.name,
         config_sha256=sha256_file(config_path),
-        revisions=revisions,
+        versions=versions,
         seeds=seeds,
         hardware=hardware,
         policy=policy,
