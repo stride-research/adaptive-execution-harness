@@ -88,19 +88,6 @@ class Hardware:
 
 
 @dataclass(frozen=True, config=_STRICT)
-class Policy:
-    """Admission policy settings.
-
-    Attributes:
-        limit: Concurrency cap, ``None`` meaning ``limit=none`` (always for S).
-        extra: Any further policy parameters, stringified.
-    """
-
-    limit: int | None
-    extra: dict[str, str] = field(default_factory=dict)
-
-
-@dataclass(frozen=True, config=_STRICT)
 class Backend:
     """Execution backend facts.
 
@@ -137,9 +124,9 @@ class RunManifest:
         versions: Code versions.
         seeds: Seed mapping, stable task or stage name to seed.
         hardware: Host and allocation request.
-        policy: Admission policy settings.
         backend: Execution backend facts.
         cache: Cache and warmup state.
+        policy: Free-form policy settings, empty when no policy is in use.
     """
 
     config: ConfigLetter
@@ -148,9 +135,9 @@ class RunManifest:
     versions: Versions
     seeds: dict[str, int]
     hardware: Hardware
-    policy: Policy
     backend: Backend
     cache: CacheState
+    policy: dict[str, str] = field(default_factory=dict)
 
 
 def sha256_file(path: Path) -> str:
@@ -214,9 +201,9 @@ def build_manifest(
     aeh: Checkout,
     seeds: dict[str, int],
     request: dict[str, str],
-    policy: Policy,
     backend: Backend,
     cache: CacheState,
+    policy: dict[str, str] | None = None,
 ) -> RunManifest:
     """Assemble a manifest, reusing what the environment snapshot already recorded.
 
@@ -227,9 +214,9 @@ def build_manifest(
         aeh: The harness checkout, which run_sbatch.sh does not record.
         seeds: Seed mapping by stable task or stage name.
         request: Allocation request as submitted.
-        policy: Admission policy settings.
         backend: Execution backend facts.
         cache: Cache and warmup state.
+        policy: Free-form policy settings. Omit when no policy is in use.
 
     Returns:
         The run manifest.
@@ -252,7 +239,7 @@ def build_manifest(
         versions=versions,
         seeds=seeds,
         hardware=hardware,
-        policy=policy,
+        policy=policy or {},
         backend=backend,
         cache=cache,
     )

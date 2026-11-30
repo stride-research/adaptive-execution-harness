@@ -11,7 +11,6 @@ from aeh.observe.manifest import (
     CacheState,
     Checkout,
     CheckoutState,
-    Policy,
     build_manifest,
     read_env_snapshot,
     sha256_file,
@@ -78,14 +77,13 @@ def test_build_and_write(snap_file: Path, tmp_path: Path) -> None:
         aeh=Checkout(sha="e18e073", state=CheckoutState.CLEAN, root="/aeh"),
         seeds={"rosetta": 20260831},
         request={"partition": "stride-priority"},
-        policy=Policy(limit=None),
         backend=Backend(name="DragonExecutionBackend"),
         cache=CacheState(cache="cold", warmup=False),
     )
     out = json.loads(write_manifest(manifest, tmp_path).read_text())
     assert out["config_name"] == "config.json"
     assert "prescore_chunks" not in json.dumps(out)
-    assert out["policy"]["limit"] is None
+    assert out["policy"] == {}
     assert out["hardware"]["slurm_job_id"] == "38743"
     assert out["versions"]["packages"]["dragonhpc"] == "0.13"
 
@@ -102,7 +100,6 @@ def test_manifest_is_frozen_and_validates_letter(snap_file: Path, tmp_path: Path
             aeh=Checkout(sha="x", state=CheckoutState.CLEAN, root="/"),
             seeds={},
             request={},
-            policy=Policy(limit=None),
             backend=Backend(name="b"),
             cache=CacheState(cache="unknown", warmup=False),
         )
