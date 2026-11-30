@@ -28,8 +28,9 @@ class ReadResult:
 def read_events(path: Path) -> ReadResult:
     """Read one event file, tolerating a torn last line.
 
-    The sink writes each event as a single ``write`` ending in a newline, so only the final line
-    can be cut off by a crash. An unterminated final line is kept if it still parses as a whole
+    The file is streamed one line at a time, so memory holds only the parsed events, not the raw
+    file. The sink writes each event as a single ``write`` ending in a newline, so only the final
+    line can be cut off by a crash. An unterminated final line is kept if it still parses as a whole
     event and dropped if not; either way ``incomplete`` is set.
 
     Args:
@@ -41,19 +42,18 @@ def read_events(path: Path) -> ReadResult:
     Raises:
         FileNotFoundError: If the file does not exist.
     """
-    raw = path.read_bytes()
-    lines = raw.split(b"\n")
-    incomplete = bool(raw) and not raw.endswith(b"\n")
-    if not incomplete:
-        lines.pop()  # the empty string after the final newline
     events: list[Event] = []
     bad: list[int] = []
-    for number, line in enumerate(lines, start=1):
-        if not line.strip():
-            continue
-        try:
-            events.append(load_event(line.decode("utf-8")))
-        except ValueError:  # bad UTF-8, bad JSON and schema errors are all ValueError
-            if not (incomplete and number == len(lines)):
-                bad.append(number)
+    incomplete = False
+    with path.open("rb") as fh:
+        for number, line in enumerate(fh, start=1):
+            torn = not line.endswith(b"\n")  # only the very last line can lack its newline
+            incomplete = incomplete or torn
+            if not line.strip():
+                continue
+            try:
+                events.append(load_event(line.decode("utf-8")))
+            except ValueError:  # bad UTF-8, bad JSON and schema errors are all ValueError
+                if not torn:
+                    bad.append(number)
     return ReadResult(events=events, incomplete=incomplete, bad_lines=bad)
