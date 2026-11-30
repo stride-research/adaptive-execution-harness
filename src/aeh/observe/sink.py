@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import IO
 
@@ -34,7 +35,9 @@ class JsonlSink:
         self._fh: IO[str] | None = path.open("a", encoding="utf-8")
 
     def write(self, event: Event) -> None:
-        """Append one event and flush, so a crash loses at most the last line.
+        """Append one event, flush and fsync, so a crash loses at most the last line.
+
+        ``flush`` survives our process dying; ``fsync`` also survives the node dying.
 
         Args:
             event: The event to write.
@@ -45,6 +48,7 @@ class JsonlSink:
         try:
             self._fh.write(dump_event(event) + "\n")
             self._fh.flush()
+            os.fsync(self._fh.fileno())
         except OSError as exc:
             self.dropped += 1
             log.warning("event dropped, cannot write %s: %s", self.path, exc)
