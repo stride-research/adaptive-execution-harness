@@ -1,12 +1,14 @@
 """Bridge from AsyncFlow's telemetry stream to AEH events.
 
 Needed in S and A, where no AEH core exists and only AsyncFlow knows when a task became ready,
-was submitted, or started on the backend. Duck-typed on the event attributes, so nothing here
-imports AsyncFlow or RHAPSODY.
+was queued, submitted, or started on the backend. Duck-typed on the event attributes, so nothing
+here imports AsyncFlow or RHAPSODY. Every source field survives, under the ``af.`` key prefix,
+and an event type with no mapping is kept as ``source_event`` rather than dropped.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import uuid
@@ -17,17 +19,25 @@ from typing import Any, Protocol
 from aeh.observe.events import SCHEMA_VERSION, AttrValue, Event, EventType, Outcome
 
 SOURCE = "asyncflow"
+PREFIX = "af."
 
-# AsyncFlow event name -> (our type, extra attrs). TaskQueued and ResourceUpdate are not mapped.
+# AsyncFlow or RHAPSODY event name -> (our type, extra attrs).
 _MAP: dict[str, tuple[EventType, dict[str, AttrValue]]] = {
     "TaskCreated": (EventType.CREATED, {}),
     "asyncflow.TaskResolved": (EventType.READY, {}),
+    "TaskQueued": (EventType.QUEUED, {}),
     "TaskSubmitted": (EventType.SUBMITTED, {}),
     "TaskStarted": (EventType.BACKEND_STARTED, {}),
     "TaskCompleted": (EventType.TERMINAL, {"outcome": Outcome.COMPLETED.value}),
     "TaskFailed": (EventType.TERMINAL, {"outcome": Outcome.FAILED.value}),
     "TaskCanceled": (EventType.TERMINAL, {"outcome": Outcome.CANCELED.value}),
+    "ResourceUpdate": (EventType.RESOURCE_SAMPLE, {}),
 }
+
+# Source fields that land in the envelope instead of attrs.
+_ENVELOPE = frozenset(
+    {"event_type", "event_time", "task_id", "backend", "node_id", "attributes", "attrs"}
+)
 
 
 class TelemetryEvent(Protocol):
@@ -41,12 +51,65 @@ class TelemetryEvent(Protocol):
     attributes: dict[str, Any] | None
 
 
+def _attr(value: Any) -> AttrValue:
+    """Coerce a source value into something the schema can hold.
+
+    Args:
+        value: Any value from a source event.
+
+    Returns:
+        The value itself when it is a scalar or a list of scalars, else its JSON text.
+    """
+    scalar = (str, int, float, bool)
+    if value is None or isinstance(value, scalar):
+        return value
+    if isinstance(value, list | tuple) and all(v is None or isinstance(v, scalar) for v in value):
+        return list(value)
+    return json.dumps(value, default=str)
+
+
+def _key(name: str) -> str:
+    """Prefix a source field name, dropping a redundant ``asyncflow.`` namespace.
+
+    Args:
+        name: Field or attribute name as the source spells it.
+
+    Returns:
+        The ``af.``-prefixed key.
+    """
+    return PREFIX + name.removeprefix("asyncflow.")
+
+
+def _passthrough(ev: Any) -> dict[str, AttrValue]:
+    """Collect every source field that has no envelope slot.
+
+    Top-level fields (``duration_seconds``, ``cpu_percent``, ...) and the entries of the source's
+    ``attributes`` dict both become ``af.*`` keys. Fields whose value is None are left out.
+
+    Args:
+        ev: A source telemetry event.
+
+    Returns:
+        The ``af.*`` attrs.
+    """
+    out: dict[str, AttrValue] = {}
+    for name, value in vars(ev).items():
+        if name not in _ENVELOPE and value is not None:
+            out[_key(name)] = _attr(value)
+    source_attrs = getattr(ev, "attributes", None)
+    if isinstance(source_attrs, dict):
+        for name, value in source_attrs.items():
+            if value is not None:
+                out[_key(str(name))] = _attr(value)
+    return out
+
+
 class AsyncFlowBridge:
     """Translate AsyncFlow telemetry events into AEH events and hand them to a sink.
 
     The events carry only wall-clock time, so ``clock_id`` and ``t_mono`` stay None and ``t_utc``
-    comes from the event's own time. Tasks are identified by AsyncFlow's uid in
-    ``attrs["asyncflow_uid"]``, to be joined to a ``TaskId`` later.
+    comes from the event's own time. ``task_id`` is AsyncFlow's uid, to be joined to an AEH
+    ``TaskId`` later.
     """
 
     def __init__(self, run_id: str, emit: Callable[[Event], None]) -> None:
@@ -61,30 +124,24 @@ class AsyncFlowBridge:
         self._host = socket.gethostname()
         self._counter = 0
 
-    def translate(self, ev: TelemetryEvent) -> Event | None:
+    def translate(self, ev: TelemetryEvent) -> Event:
         """Translate one telemetry event.
 
         Args:
-            ev: An AsyncFlow telemetry event.
+            ev: An AsyncFlow or RHAPSODY telemetry event.
 
         Returns:
-            The AEH event, or None when this event type is not mapped.
+            The AEH event. An unmapped event type becomes ``source_event`` with its name in
+            ``attrs["af.event_type"]``.
         """
         mapped = _MAP.get(ev.event_type)
         if mapped is None:
-            return None
-        etype, extra = mapped
-        attrs: dict[str, AttrValue] = dict(extra)
-        if ev.task_id is not None:
-            attrs["asyncflow_uid"] = ev.task_id
-        if ev.backend is not None:
-            attrs["backend"] = ev.backend
-        if ev.node_id is not None:
-            attrs["node_id"] = ev.node_id
-        source_attrs = ev.attributes if isinstance(ev.attributes, dict) else {}
-        workflow = source_attrs.get("asyncflow.workflow_id")
-        if isinstance(workflow, str):
-            attrs["workflow_id"] = workflow
+            etype: EventType = EventType.SOURCE_EVENT
+            attrs: dict[str, AttrValue] = {PREFIX + "event_type": ev.event_type}
+        else:
+            etype, extra = mapped
+            attrs = dict(extra)
+        attrs.update(_passthrough(ev))
         t_utc = None if ev.event_time is None else datetime.fromtimestamp(ev.event_time, UTC)
         event = Event(
             event_id=uuid.uuid4().hex,
@@ -99,20 +156,21 @@ class AsyncFlowBridge:
             t_mono=None,
             t_utc=t_utc,
             t_received=datetime.now(UTC),
+            task_id=ev.task_id,
+            backend=ev.backend,
+            node=ev.node_id,
             attrs=attrs,
         )
         self._counter += 1
         return event
 
     def on_event(self, ev: TelemetryEvent) -> None:
-        """Telemetry callback: translate the event and pass it on if it is mapped.
+        """Telemetry callback: translate the event and pass it on.
 
         Args:
-            ev: An AsyncFlow telemetry event.
+            ev: An AsyncFlow or RHAPSODY telemetry event.
         """
-        event = self.translate(ev)
-        if event is not None:
-            self._emit(event)
+        self._emit(self.translate(ev))
 
 
 async def attach(flow: Any, bridge: AsyncFlowBridge, resource_poll_interval: float = 30.0) -> Any:
@@ -121,8 +179,8 @@ async def attach(flow: Any, bridge: AsyncFlowBridge, resource_poll_interval: flo
     Args:
         flow: An AsyncFlow ``WorkflowEngine`` (anything with ``start_telemetry``).
         bridge: The bridge whose ``on_event`` receives every event.
-        resource_poll_interval: Seconds between AsyncFlow's resource polls. The bridge ignores
-            those events, so keep this long to limit overhead.
+        resource_poll_interval: Seconds between AsyncFlow's resource polls. Each poll adds one
+            ``resource_sample`` per node and per GPU to the log.
 
     Returns:
         The telemetry manager, so the caller can stop it.

@@ -12,7 +12,8 @@ from pydantic.dataclasses import dataclass
 
 SCHEMA_VERSION: Literal[1] = 1
 
-AttrValue = str | int | float | bool | None
+Scalar = str | int | float | bool | None
+AttrValue = Scalar | list[Scalar]
 
 
 class EventType(StrEnum):
@@ -20,6 +21,7 @@ class EventType(StrEnum):
 
     CREATED = "created"  # task registered in the work graph
     READY = "ready"  # all dependencies done
+    QUEUED = "queued"  # ready and about to be submitted (AsyncFlow run loop)
     ADMITTED = "admitted"  # admission control allowed it to start (core only)
     SUBMITTED = "submitted"  # handed to the execution backend
     BACKEND_STARTED = "backend_started"  # backend reports it running (parent clock)
@@ -29,6 +31,8 @@ class EventType(StrEnum):
     TERMINAL = "terminal"  # how an attempt ended, once per attempt (attrs["outcome"])
     ATTEMPT_FAILED = "attempt_failed"  # AEH only, extra to terminal(failed): failure_kind, reason
     STAGE_EVENT = "stage_event"  # inline, stage-defined (name and details in attrs)
+    RESOURCE_SAMPLE = "resource_sample"  # periodic node or GPU utilization reading
+    SOURCE_EVENT = "source_event"  # a source's event with no mapping yet, kept raw in attrs
     # Registered, not implemented. Names are placeholders until the controller contract fixes them.
     PROPOSAL_DECIDED = "proposal_decided"
     PROPOSAL_ENACTED = "proposal_enacted"
@@ -73,7 +77,11 @@ class Event:
         t_mono: Monotonic nanoseconds; compare only within one ``clock_id``. None if no clock.
         t_utc: Wall-clock time, when available.
         t_received: Collector receipt time; None at emission.
-        attrs: Extra details specific to this event type, as plain values.
+        task_id: The emitting source's own task identifier, when the event concerns one task.
+        backend: Execution backend the event concerns, when known.
+        node: Node the event concerns, when known.
+        attrs: Writer-specific details, as scalars or lists of scalars. Source fields keep their
+            origin as a key prefix, e.g. ``af.`` for AsyncFlow.
     """
 
     event_id: str
@@ -88,6 +96,9 @@ class Event:
     t_mono: Annotated[int, Field(ge=0)] | None
     t_utc: datetime | None
     t_received: datetime | None
+    task_id: str | None = None
+    backend: str | None = None
+    node: str | None = None
     attrs: dict[str, AttrValue] = field(default_factory=dict)
 
     @model_validator(mode="after")

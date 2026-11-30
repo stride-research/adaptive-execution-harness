@@ -36,6 +36,16 @@ def test_json_round_trip_every_implemented_type(etype: EventType) -> None:
     assert load_event(dump_event(event)) == event
 
 
+def test_shared_fields_and_list_attrs_round_trip() -> None:
+    event = make(
+        task_id="task.000007",
+        backend="dragon",
+        node="node042",
+        attrs={"af.depends_on": ["a", "b"], "af.duration_seconds": 41.2, "ok": True, "x": None},
+    )
+    assert load_event(dump_event(event)) == event
+
+
 def test_dump_is_a_single_line() -> None:
     assert "\n" not in dump_event(make())
 
@@ -88,9 +98,12 @@ def test_strict_rejects_string_pid_and_unknown_type_string() -> None:
         make(event_type="created")
 
 
-def test_attrs_hold_plain_values_only() -> None:
+def test_attrs_hold_scalars_and_lists_of_scalars_only() -> None:
+    assert make(attrs={"x": [1, "a", None]}).attrs["x"] == [1, "a", None]
     with pytest.raises(ValidationError):
-        make(attrs={"x": [1, 2]})
+        make(attrs={"x": [[1], [2]]})
+    with pytest.raises(ValidationError):
+        make(attrs={"x": {"nested": 1}})
     assert make(attrs={"n": 0, "ok": False, "none": None}).attrs["n"] == 0
 
 

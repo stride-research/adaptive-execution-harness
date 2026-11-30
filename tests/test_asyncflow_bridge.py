@@ -20,6 +20,11 @@ class FakeEvent:
     backend: str | None = "dragon"
     node_id: str | None = None
     attributes: dict[str, Any] | None = field(default_factory=dict)
+    duration_seconds: float | None = None
+    error_type: str | None = None
+    cpu_percent: float | None = None
+    gpu_percent: float | None = None
+    gpu_id: int | None = None
 
 
 def collect() -> tuple[AsyncFlowBridge, list[Event]]:
@@ -32,11 +37,13 @@ def collect() -> tuple[AsyncFlowBridge, list[Event]]:
     [
         ("TaskCreated", EventType.CREATED, None),
         ("asyncflow.TaskResolved", EventType.READY, None),
+        ("TaskQueued", EventType.QUEUED, None),
         ("TaskSubmitted", EventType.SUBMITTED, None),
         ("TaskStarted", EventType.BACKEND_STARTED, None),
         ("TaskCompleted", EventType.TERMINAL, Outcome.COMPLETED),
         ("TaskFailed", EventType.TERMINAL, Outcome.FAILED),
         ("TaskCanceled", EventType.TERMINAL, Outcome.CANCELED),
+        ("ResourceUpdate", EventType.RESOURCE_SAMPLE, None),
     ],
 )
 def test_mapping(name: str, etype: EventType, outcome: Outcome | None) -> None:
@@ -45,7 +52,7 @@ def test_mapping(name: str, etype: EventType, outcome: Outcome | None) -> None:
     (event,) = out
     assert event.event_type is etype
     assert event.attrs.get("outcome") == outcome
-    assert event.attrs["asyncflow_uid"] == "task.000007"
+    assert event.task_id == "task.000007"
     assert event.source == "asyncflow"
 
 
@@ -55,11 +62,16 @@ def test_bridge_never_emits_attempt_failed() -> None:
     assert [e.event_type for e in out] == [EventType.TERMINAL]
 
 
-def test_unmapped_types_are_ignored() -> None:
+def test_unmapped_type_is_kept_as_source_event() -> None:
     bridge, out = collect()
-    bridge.on_event(FakeEvent("TaskQueued"))
-    bridge.on_event(FakeEvent("ResourceUpdate", task_id=None))
-    assert out == []
+    bridge.on_event(
+        FakeEvent("asyncflow.DataQualityChecked", attributes={"score": 0.97, "rows": 1000})
+    )
+    (event,) = out
+    assert event.event_type is EventType.SOURCE_EVENT
+    assert event.attrs["af.event_type"] == "asyncflow.DataQualityChecked"
+    assert event.attrs["af.score"] == 0.97
+    assert event.attrs["af.rows"] == 1000
 
 
 def test_no_monotonic_clock_and_utc_from_event_time() -> None:
@@ -73,28 +85,49 @@ def test_no_monotonic_clock_and_utc_from_event_time() -> None:
     assert event.t_received is not None
 
 
-def test_counter_increments_only_for_emitted_events() -> None:
+def test_counter_increments_for_every_event() -> None:
     bridge, out = collect()
     bridge.on_event(FakeEvent("TaskCreated"))
-    bridge.on_event(FakeEvent("TaskQueued"))
+    bridge.on_event(FakeEvent("SomethingNew"))
     bridge.on_event(FakeEvent("TaskSubmitted"))
-    assert [e.counter for e in out] == [0, 1]
+    assert [e.counter for e in out] == [0, 1, 2]
 
 
-def test_extra_fields_become_attrs() -> None:
+def test_shared_fields_go_to_the_envelope_and_the_rest_to_af_attrs() -> None:
     bridge, out = collect()
     bridge.on_event(
         FakeEvent(
-            "TaskStarted",
+            "TaskCompleted",
             node_id="node042",
-            attributes={"asyncflow.workflow_id": "wf-1", "depends_on": ["task.000001"]},
+            duration_seconds=41.2,
+            attributes={
+                "asyncflow.workflow_id": "wf-1",
+                "executable": "fold",
+                "depends_on": ["task.000001", "task.000002"],
+            },
         )
     )
-    attrs = out[0].attrs
-    assert attrs["node_id"] == "node042"
-    assert attrs["backend"] == "dragon"
-    assert attrs["workflow_id"] == "wf-1"
-    assert "depends_on" not in attrs
+    event = out[0]
+    assert (event.task_id, event.backend, event.node) == ("task.000007", "dragon", "node042")
+    assert event.attrs == {
+        "outcome": "completed",
+        "af.duration_seconds": 41.2,
+        "af.workflow_id": "wf-1",
+        "af.executable": "fold",
+        "af.depends_on": ["task.000001", "task.000002"],
+    }
+
+
+def test_none_values_are_left_out() -> None:
+    bridge, out = collect()
+    bridge.on_event(FakeEvent("ResourceUpdate", gpu_id=1, gpu_percent=97.0, cpu_percent=None))
+    assert out[0].attrs == {"af.gpu_id": 1, "af.gpu_percent": 97.0}
+
+
+def test_non_scalar_values_are_stored_as_json_text() -> None:
+    bridge, out = collect()
+    bridge.on_event(FakeEvent("TaskCreated", attributes={"nodes": [{"id": "n1", "gpus": 2}]}))
+    assert out[0].attrs["af.nodes"] == '[{"id": "n1", "gpus": 2}]'
 
 
 def test_missing_optional_fields_are_tolerated() -> None:
@@ -103,7 +136,8 @@ def test_missing_optional_fields_are_tolerated() -> None:
         FakeEvent("TaskCreated", task_id=None, event_time=None, backend=None, attributes=None)
     )
     assert out[0].t_utc is None
-    assert "asyncflow_uid" not in out[0].attrs
+    assert out[0].task_id is None
+    assert out[0].attrs == {}
 
 
 def test_sink_writes_jsonl_that_loads_back(tmp_path: Path) -> None:
