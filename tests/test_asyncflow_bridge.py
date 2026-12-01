@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from aeh.observe.events.emitter import Emitter
 from aeh.observe.events.schema import (
     Event,
     EventType,
@@ -36,7 +37,7 @@ class FakeEvent:
 
 def collect() -> tuple[AsyncFlowBridge, list[Event]]:
     out: list[Event] = []
-    return AsyncFlowBridge("run-1", out.append), out
+    return AsyncFlowBridge(Emitter("run-1", out.append)), out
 
 
 @pytest.mark.parametrize(
@@ -157,7 +158,7 @@ def test_missing_optional_fields_are_tolerated() -> None:
 
 def test_sink_writes_jsonl_that_loads_back(tmp_path: Path) -> None:
     sink = JsonlSink(tmp_path / "events" / "asyncflow.jsonl")
-    bridge = AsyncFlowBridge("run-1", sink.write)
+    bridge = AsyncFlowBridge(Emitter("run-1", sink.write))
     bridge.on_event(FakeEvent("TaskCreated"))
     bridge.on_event(FakeEvent("TaskSubmitted"))
     sink.close()
@@ -171,7 +172,7 @@ def test_sink_writes_jsonl_that_loads_back(tmp_path: Path) -> None:
 def test_sink_counts_writes_after_close(tmp_path: Path) -> None:
     sink = JsonlSink(tmp_path / "a.jsonl")
     sink.close()
-    bridge = AsyncFlowBridge("run-1", sink.write)
+    bridge = AsyncFlowBridge(Emitter("run-1", sink.write))
     bridge.on_event(FakeEvent("TaskCreated"))
     assert sink.dropped == 1
 

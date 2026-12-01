@@ -15,6 +15,7 @@ from aeh.observe.run.manifest import (
     sha256_file,
     write_manifest,
 )
+from aeh.observe.timing.clock import clock_id
 
 SNAPSHOT = """# Written by run_sbatch.sh before main.py starts.
 host=haskell
@@ -83,6 +84,9 @@ def test_build_and_write(snap_file: Path, tmp_path: Path) -> None:
     assert out["config_name"] == "config.json"
     assert "prescore_chunks" not in json.dumps(out)
     assert out["policy"] == {}
+    assert list(out["clocks"]) == [clock_id()]
+    (resolution,) = out["clocks"].values()
+    assert resolution >= 1
     assert out["hardware"]["slurm_job_id"] == "38743"
     assert out["versions"]["packages"]["dragonhpc"] == "0.13"
 

@@ -10,15 +10,11 @@ and an event type with no mapping is kept as ``source_event`` rather than droppe
 from __future__ import annotations
 
 import json
-import os
-import socket
-import uuid
-from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from aeh.observe.events.emitter import Emitter
 from aeh.observe.events.schema import (
-    SCHEMA_VERSION,
     AttrValue,
     Event,
     EventType,
@@ -26,6 +22,7 @@ from aeh.observe.events.schema import (
     Outcome,
     TaskEvent,
 )
+from aeh.observe.timing.clock import Stamp
 
 SOURCE = "asyncflow"
 PREFIX = "af."
@@ -134,34 +131,32 @@ def _kind(ev: Any) -> str | None:
 
 
 class AsyncFlowBridge:
-    """Translate AsyncFlow telemetry events into AEH events and hand them to a sink.
+    """Translate AsyncFlow telemetry events into AEH events, written through the process's Emitter.
 
-    The events carry only wall-clock time, so ``clock_id`` and ``t_mono`` stay None and ``t_utc``
-    comes from the event's own time. ``task_id`` is AsyncFlow's uid, to be joined to an AEH
-    ``TaskId`` later, and ``kind`` is the function name AsyncFlow reports as ``executable``.
+    AsyncFlow gives wall-clock time only, so ``clock_id`` and ``t_mono`` stay None and ``t_utc``
+    is the event's own time; the receipt time goes to ``t_received``. ``task_id`` is AsyncFlow's
+    uid, and ``kind`` is the function name AsyncFlow reports as ``executable``.
     """
 
-    def __init__(self, run_id: str, emit: Callable[[Event], None]) -> None:
+    def __init__(self, emitter: Emitter) -> None:
         """Create the bridge.
 
         Args:
-            run_id: Run these events belong to.
-            emit: Receives each translated event, e.g. ``JsonlSink.write``.
+            emitter: The process's emitter, shared with any other writer in this process.
         """
-        self._run_id = run_id
-        self._emit = emit
-        self._host = socket.gethostname()
-        self._seq = 0
+        self._emitter = emitter
 
-    def translate(self, ev: TelemetryEvent) -> Event:
-        """Translate one telemetry event.
+    def on_event(self, ev: TelemetryEvent) -> Event:
+        """Telemetry callback: translate one event and emit it.
+
+        An unmapped event type becomes ``source_event`` with its name in
+        ``attrs["af.event_type"]``.
 
         Args:
             ev: An AsyncFlow or RHAPSODY telemetry event.
 
         Returns:
-            The AEH event. An unmapped event type becomes ``source_event`` with its name in
-            ``attrs["af.event_type"]``.
+            The AEH event written.
         """
         mapped = _MAP.get(ev.event_type)
         if mapped is None:
@@ -172,18 +167,10 @@ class AsyncFlowBridge:
             attrs = dict(extra)
         attrs.update(_passthrough(ev))
         t_utc = None if ev.event_time is None else datetime.fromtimestamp(ev.event_time, UTC)
-        event = Event(
-            event_id=uuid.uuid4().hex,
+        return self._emitter.emit(
             event_type=etype,
-            run_id=self._run_id,
             source=SOURCE,
-            schema_version=SCHEMA_VERSION,
-            host=self._host,
-            pid=os.getpid(),
-            clock_id=None,
-            counter=self._seq,
-            t_mono=None,
-            t_utc=t_utc,
+            stamp=Stamp(clock_id=None, t_mono=None, t_utc=t_utc),
             t_received=datetime.now(UTC),
             task_id=ev.task_id,
             backend=ev.backend,
@@ -191,16 +178,6 @@ class AsyncFlowBridge:
             kind=_kind(ev),
             attrs=attrs,
         )
-        self._seq += 1
-        return event
-
-    def on_event(self, ev: TelemetryEvent) -> None:
-        """Telemetry callback: translate the event and pass it on.
-
-        Args:
-            ev: An AsyncFlow or RHAPSODY telemetry event.
-        """
-        self._emit(self.translate(ev))
 
 
 async def attach(flow: Any, bridge: AsyncFlowBridge, resource_poll_interval: float = 30.0) -> Any:

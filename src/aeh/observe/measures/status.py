@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import ConfigDict, model_validator
 from pydantic.dataclasses import dataclass
@@ -32,12 +32,16 @@ class Measurement:
         value: The number, when there is one.
         unit: Unit of ``value``; required whenever ``value`` is set.
         reason: Why the value is not plain ``measured``.
+        basis: Which clock a duration was taken on: ``monotonic`` (exact) or ``wall_clock`` (a
+            labelled fallback that NTP corrections can distort). None for values that are not
+            durations.
     """
 
     status: Status
     value: int | float | None = None
     unit: str | None = None
     reason: str | None = None
+    basis: Literal["monotonic", "wall_clock"] | None = None
 
     @model_validator(mode="after")
     def _check_rules(self) -> Self:

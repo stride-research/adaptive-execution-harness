@@ -12,6 +12,8 @@ from typing import Literal
 from pydantic import ConfigDict, TypeAdapter
 from pydantic.dataclasses import dataclass
 
+from aeh.observe.timing.clock import clock_id, resolution_ns
+
 ConfigLetter = Literal["S", "A", "H", "D", "G"]
 _FREEZE_MARK = "[pip freeze --all]"
 _PACKAGES = ("radical.asyncflow", "rhapsody-py", "dragonhpc")
@@ -124,6 +126,7 @@ class RunManifest:
         hardware: Host and allocation request.
         backend: Execution backend facts.
         cache: Cache and warmup state.
+        clocks: Resolution in nanoseconds of each monotonic clock domain, by ``clock_id``.
         policy: Free-form policy settings, empty when no policy is in use.
     """
 
@@ -135,6 +138,7 @@ class RunManifest:
     hardware: Hardware
     backend: Backend
     cache: CacheState
+    clocks: dict[str, int]
     policy: dict[str, str] = field(default_factory=dict)
 
 
@@ -242,6 +246,7 @@ def build_manifest(
         policy=policy or {},
         backend=backend,
         cache=cache,
+        clocks={clock_id(): resolution_ns()},
     )
 
 
