@@ -126,7 +126,8 @@ class RunManifest:
         hardware: Host and allocation request.
         backend: Execution backend facts.
         cache: Cache and warmup state.
-        clocks: Resolution in nanoseconds of each monotonic clock domain, by ``clock_id``.
+        clock_id: The driver process's monotonic clock domain.
+        clock_resolution_ns: That clock's resolution, as the operating system states it.
         policy: Free-form policy settings, empty when no policy is in use.
     """
 
@@ -138,7 +139,8 @@ class RunManifest:
     hardware: Hardware
     backend: Backend
     cache: CacheState
-    clocks: dict[str, int]
+    clock_id: str
+    clock_resolution_ns: int
     policy: dict[str, str] = field(default_factory=dict)
 
 
@@ -246,7 +248,8 @@ def build_manifest(
         policy=policy or {},
         backend=backend,
         cache=cache,
-        clocks={clock_id(): resolution_ns()},
+        clock_id=clock_id(),
+        clock_resolution_ns=resolution_ns(),
     )
 
 

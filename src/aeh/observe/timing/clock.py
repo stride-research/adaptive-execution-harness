@@ -73,7 +73,7 @@ def resolution_ns() -> int:
     Returns:
         The resolution in nanoseconds (1 on Linux).
     """
-    return max(1, round(time.get_clock_info("monotonic").resolution * 1e9))
+    return round(time.get_clock_info("monotonic").resolution * 1e9)
 
 
 def stamp() -> Stamp:
