@@ -23,7 +23,6 @@ AttrValue = Scalar | list[Scalar]
 #   AF = AsyncFlow bridge (aeh.observe.sources.asyncflow). Foreign source, wall clock only.
 #        The only writer implemented today.
 #   HD = AEH Handle, in the parent process (monotonic clock). Planned.
-#   CB = AEH's own RHAPSODY register_callback, in the parent (monotonic clock). Planned.
 #   WK = worker instrumentation, inside the task process (monotonic clock). Planned.
 #   CO = Coordinator, H and D only (monotonic clock). Planned.
 #   DR = the driver that runs the pipeline, e.g. cnio_usecase's main.py. Planned.
