@@ -44,11 +44,10 @@ def read_events(path: Path) -> ReadResult:
     """
     events: list[Event] = []
     bad: list[int] = []
-    incomplete = False
+    torn = False
     with path.open("rb") as fh:
         for number, line in enumerate(fh, start=1):
             torn = not line.endswith(b"\n")  # only the very last line can lack its newline
-            incomplete = incomplete or torn
             if not line.strip():
                 continue
             try:
@@ -56,4 +55,4 @@ def read_events(path: Path) -> ReadResult:
             except ValueError:  # bad UTF-8, bad JSON and schema errors are all ValueError
                 if not torn:
                     bad.append(number)
-    return ReadResult(events=events, incomplete=incomplete, bad_lines=bad)
+    return ReadResult(events=events, incomplete=torn, bad_lines=bad)
