@@ -20,11 +20,13 @@ def make(**over: Any) -> Event:
         "host": "node042",
         "pid": 4242,
         "clock_id": "node042:boot-2c",
-        "counter": 0,
+        "local_seq": 0,
         "t_mono": 9_100_000_000,
         "t_utc": datetime(2026, 11, 28, 10, 0, tzinfo=UTC),
         "t_received": None,
-        "attrs": {"attempt_id": "t-dock-dock1-3-a1"},
+        "task_id": "t-dock-dock1-03",
+        "attempt_id": "t-dock-dock1-03-a1",
+        "attrs": {"outcome": "completed"},
     }
     base.update(over)
     return Event(**base)
@@ -53,7 +55,7 @@ def test_dump_is_a_single_line() -> None:
 
 def test_frozen() -> None:
     with pytest.raises(FrozenInstanceError):
-        make().counter = 5  # type: ignore[misc]
+        make().local_seq = 5  # type: ignore[misc]
 
 
 def test_asyncflow_style_event_has_no_monotonic_clock() -> None:
@@ -76,18 +78,46 @@ def test_reserved_types_cannot_be_emitted(etype: EventType) -> None:
 
 def test_reserved_set_is_registered_in_the_enum() -> None:
     assert {t.value for t in RESERVED} == {
+        "proposal_received",
         "proposal_decided",
         "proposal_enacted",
+        "result_delivered",
+        "superseded",
         "cancel_requested",
-        "cancel_effective",
+        "cancel_acknowledged",
+        "cancel_unsupported",
     }
+
+
+@pytest.mark.parametrize("missing", ["task_id", "attempt_id"])
+def test_aeh_task_events_need_task_and_attempt(missing: str) -> None:
+    with pytest.raises(ValidationError, match="needs task_id and attempt_id"):
+        make(**{missing: None})
+
+
+def test_foreign_sources_need_no_aeh_identity() -> None:
+    event = make(source="asyncflow", task_id="task.000042", attempt_id=None)
+    assert event.attempt_id is None
+
+
+def test_non_task_events_need_no_identity() -> None:
+    make(event_type=EventType.RESOURCE_SAMPLE, task_id=None, attempt_id=None, attrs={})
+
+
+@pytest.mark.parametrize("etype", [EventType.TERMINAL, EventType.RUN_ENDED])
+def test_outcome_is_required_and_checked(etype: EventType) -> None:
+    assert make(event_type=etype, attrs={"outcome": "cancelled"}).attrs["outcome"] == "cancelled"
+    with pytest.raises(ValidationError, match="outcome"):
+        make(event_type=etype, attrs={})
+    with pytest.raises(ValidationError, match="outcome"):
+        make(event_type=etype, attrs={"outcome": "canceled"})
 
 
 def test_rejects_wrong_schema_version_and_negative_fields() -> None:
     with pytest.raises(ValidationError):
         make(schema_version=2)
     with pytest.raises(ValidationError):
-        make(counter=-1)
+        make(local_seq=-1)
     with pytest.raises(ValidationError):
         make(pid=-1)
 
@@ -110,4 +140,4 @@ def test_attrs_hold_scalars_and_lists_of_scalars_only() -> None:
 
 def test_replace_keeps_validation() -> None:
     with pytest.raises(ValidationError):
-        replace(make(), counter=-5)
+        replace(make(), local_seq=-5)

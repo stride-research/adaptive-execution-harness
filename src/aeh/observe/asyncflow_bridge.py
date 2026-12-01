@@ -1,7 +1,8 @@
 """Bridge from AsyncFlow's telemetry stream to AEH events.
 
-Needed in S and A, where no AEH core exists and only AsyncFlow knows when a task became ready,
-was queued, submitted, or started on the backend. Duck-typed on the event attributes, so nothing
+A supplement to AEH's own writers (the Handle, AEH's RHAPSODY callback, worker instrumentation),
+which stamp monotonic clocks. In S and A, AsyncFlow is the only source for ready, queued and
+submitted; it carries wall-clock time only. Duck-typed on the event attributes, so nothing
 here imports AsyncFlow or RHAPSODY. Every source field survives, under the ``af.`` key prefix,
 and an event type with no mapping is kept as ``source_event`` rather than dropped.
 """
@@ -30,7 +31,7 @@ _MAP: dict[str, tuple[EventType, dict[str, AttrValue]]] = {
     "TaskStarted": (EventType.BACKEND_STARTED, {}),
     "TaskCompleted": (EventType.TERMINAL, {"outcome": Outcome.COMPLETED.value}),
     "TaskFailed": (EventType.TERMINAL, {"outcome": Outcome.FAILED.value}),
-    "TaskCanceled": (EventType.TERMINAL, {"outcome": Outcome.CANCELED.value}),
+    "TaskCanceled": (EventType.TERMINAL, {"outcome": Outcome.CANCELLED.value}),
     "ResourceUpdate": (EventType.RESOURCE_SAMPLE, {}),
 }
 
@@ -142,7 +143,7 @@ class AsyncFlowBridge:
         self._run_id = run_id
         self._emit = emit
         self._host = socket.gethostname()
-        self._counter = 0
+        self._seq = 0
 
     def translate(self, ev: TelemetryEvent) -> Event:
         """Translate one telemetry event.
@@ -172,7 +173,7 @@ class AsyncFlowBridge:
             host=self._host,
             pid=os.getpid(),
             clock_id=None,
-            counter=self._counter,
+            local_seq=self._seq,
             t_mono=None,
             t_utc=t_utc,
             t_received=datetime.now(UTC),
@@ -182,7 +183,7 @@ class AsyncFlowBridge:
             kind=_kind(ev),
             attrs=attrs,
         )
-        self._counter += 1
+        self._seq += 1
         return event
 
     def on_event(self, ev: TelemetryEvent) -> None:
