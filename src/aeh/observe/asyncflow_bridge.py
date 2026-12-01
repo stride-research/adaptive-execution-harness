@@ -17,22 +17,30 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-from aeh.observe.events import SCHEMA_VERSION, AttrValue, Event, EventType, Outcome
+from aeh.observe.events import (
+    SCHEMA_VERSION,
+    AttrValue,
+    Event,
+    EventType,
+    ObservationEvent,
+    Outcome,
+    TaskEvent,
+)
 
 SOURCE = "asyncflow"
 PREFIX = "af."
 
 # AsyncFlow or RHAPSODY event name -> (our type, extra attrs).
 _MAP: dict[str, tuple[EventType, dict[str, AttrValue]]] = {
-    "TaskCreated": (EventType.CREATED, {}),
-    "asyncflow.TaskResolved": (EventType.READY, {}),
-    "TaskQueued": (EventType.QUEUED, {}),
-    "TaskSubmitted": (EventType.SUBMITTED, {}),
-    "TaskStarted": (EventType.BACKEND_STARTED, {}),
-    "TaskCompleted": (EventType.TERMINAL, {"outcome": Outcome.COMPLETED.value}),
-    "TaskFailed": (EventType.TERMINAL, {"outcome": Outcome.FAILED.value}),
-    "TaskCanceled": (EventType.TERMINAL, {"outcome": Outcome.CANCELLED.value}),
-    "ResourceUpdate": (EventType.RESOURCE_SAMPLE, {}),
+    "TaskCreated": (TaskEvent.CREATED, {}),
+    "asyncflow.TaskResolved": (TaskEvent.READY, {}),
+    "TaskQueued": (TaskEvent.QUEUED, {}),
+    "TaskSubmitted": (TaskEvent.SUBMITTED, {}),
+    "TaskStarted": (TaskEvent.BACKEND_STARTED, {}),
+    "TaskCompleted": (TaskEvent.TERMINAL_LOGICAL, {"outcome": Outcome.COMPLETED.value}),
+    "TaskFailed": (TaskEvent.TERMINAL_LOGICAL, {"outcome": Outcome.FAILED.value}),
+    "TaskCanceled": (TaskEvent.TERMINAL_LOGICAL, {"outcome": Outcome.CANCELLED.value}),
+    "ResourceUpdate": (ObservationEvent.RESOURCE_SAMPLE, {}),
 }
 
 # Key in the source's ``attributes`` that names the task's stage or function. It becomes ``kind``.
@@ -157,7 +165,7 @@ class AsyncFlowBridge:
         """
         mapped = _MAP.get(ev.event_type)
         if mapped is None:
-            etype: EventType = EventType.SOURCE_EVENT
+            etype: EventType = ObservationEvent.SOURCE_EVENT
             attrs: dict[str, AttrValue] = {PREFIX + "event_type": ev.event_type}
         else:
             etype, extra = mapped

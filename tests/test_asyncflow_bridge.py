@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from aeh.observe.asyncflow_bridge import AsyncFlowBridge, attach
-from aeh.observe.events import Event, EventType, Outcome, load_event
+from aeh.observe.events import Event, EventType, ObservationEvent, Outcome, TaskEvent, load_event
 from aeh.observe.sink import JsonlSink
 
 
@@ -35,15 +35,15 @@ def collect() -> tuple[AsyncFlowBridge, list[Event]]:
 @pytest.mark.parametrize(
     ("name", "etype", "outcome"),
     [
-        ("TaskCreated", EventType.CREATED, None),
-        ("asyncflow.TaskResolved", EventType.READY, None),
-        ("TaskQueued", EventType.QUEUED, None),
-        ("TaskSubmitted", EventType.SUBMITTED, None),
-        ("TaskStarted", EventType.BACKEND_STARTED, None),
-        ("TaskCompleted", EventType.TERMINAL, Outcome.COMPLETED),
-        ("TaskFailed", EventType.TERMINAL, Outcome.FAILED),
-        ("TaskCanceled", EventType.TERMINAL, Outcome.CANCELLED),
-        ("ResourceUpdate", EventType.RESOURCE_SAMPLE, None),
+        ("TaskCreated", TaskEvent.CREATED, None),
+        ("asyncflow.TaskResolved", TaskEvent.READY, None),
+        ("TaskQueued", TaskEvent.QUEUED, None),
+        ("TaskSubmitted", TaskEvent.SUBMITTED, None),
+        ("TaskStarted", TaskEvent.BACKEND_STARTED, None),
+        ("TaskCompleted", TaskEvent.TERMINAL_LOGICAL, Outcome.COMPLETED),
+        ("TaskFailed", TaskEvent.TERMINAL_LOGICAL, Outcome.FAILED),
+        ("TaskCanceled", TaskEvent.TERMINAL_LOGICAL, Outcome.CANCELLED),
+        ("ResourceUpdate", ObservationEvent.RESOURCE_SAMPLE, None),
     ],
 )
 def test_mapping(name: str, etype: EventType, outcome: Outcome | None) -> None:
@@ -59,7 +59,7 @@ def test_mapping(name: str, etype: EventType, outcome: Outcome | None) -> None:
 def test_bridge_never_emits_attempt_failed() -> None:
     bridge, out = collect()
     bridge.on_event(FakeEvent("TaskFailed"))
-    assert [e.event_type for e in out] == [EventType.TERMINAL]
+    assert [e.event_type for e in out] == [TaskEvent.TERMINAL_LOGICAL]
 
 
 def test_unmapped_type_is_kept_as_source_event() -> None:
@@ -68,7 +68,7 @@ def test_unmapped_type_is_kept_as_source_event() -> None:
         FakeEvent("asyncflow.DataQualityChecked", attributes={"score": 0.97, "rows": 1000})
     )
     (event,) = out
-    assert event.event_type is EventType.SOURCE_EVENT
+    assert event.event_type is ObservationEvent.SOURCE_EVENT
     assert event.attrs["af.event_type"] == "asyncflow.DataQualityChecked"
     assert event.attrs["af.score"] == 0.97
     assert event.attrs["af.rows"] == 1000
@@ -156,8 +156,8 @@ def test_sink_writes_jsonl_that_loads_back(tmp_path: Path) -> None:
     sink.close()
     lines = (tmp_path / "events" / "asyncflow.jsonl").read_text().splitlines()
     assert [load_event(line).event_type for line in lines] == [
-        EventType.CREATED,
-        EventType.SUBMITTED,
+        TaskEvent.CREATED,
+        TaskEvent.SUBMITTED,
     ]
 
 

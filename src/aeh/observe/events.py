@@ -16,88 +16,98 @@ Scalar = str | int | float | bool | None
 AttrValue = Scalar | list[Scalar]
 
 
-class EventType(StrEnum):
-    """Every registered event type. Reserved ones are named but cannot be emitted yet."""
+# Event types are grouped into four enums, one per kind of thing an event is about. A field typed
+# ``EventType`` accepts a member of any of them. Each value is unique across all four.
+#
+# Writers, named in the comments below:
+#   AF = AsyncFlow bridge (aeh.observe.asyncflow_bridge). Foreign source, wall clock only.
+#        The only writer implemented today.
+#   HD = AEH Handle, in the parent process (monotonic clock). Planned.
+#   CB = AEH's own RHAPSODY register_callback, in the parent (monotonic clock). Planned.
+#   WK = worker instrumentation, inside the task process (monotonic clock). Planned.
+#   CO = Coordinator, H and D only (monotonic clock). Planned.
+#   DR = the driver that runs the pipeline, e.g. cnio_usecase's main.py. Planned.
 
-    # Run
-    RUN_STARTED = "run_started"  # the driver starts one job attempt of the pipeline
-    RUN_ENDED = "run_ended"  # the driver finishes; attrs["outcome"]
-    # Task lifecycle, in order
-    CREATED = "created"  # task registered in the work graph
-    READY = "ready"  # all dependencies done
-    QUEUED = "queued"  # ready and about to be submitted (AsyncFlow run loop)
-    ADMITTED = "admitted"  # admission control allowed it to start (core only)
-    SUBMITTED = "submitted"  # handed to the execution backend
-    BACKEND_STARTED = "backend_started"  # backend reports it running (parent clock)
-    PAYLOAD_START = "payload_start"  # science function begins, inside the worker
-    PAYLOAD_FINISH = "payload_finish"  # science function ends, inside the worker
-    RESULT_AVAILABLE = "result_available"  # the parent can use the validated result
-    TERMINAL = "terminal"  # logical end: the runtime reports the outcome (attrs["outcome"])
-    TERMINAL_PHYSICAL = "terminal_physical"  # confirmed: the process really ended
-    RESOURCES_RELEASED = "resources_released"  # the held resource is free again
-    ATTEMPT_FAILED = "attempt_failed"  # AEH only, extra to terminal(failed): failure_kind, reason
-    # Other observations
-    STAGE_EVENT = "stage_event"  # inline, stage-defined (name and details in attrs)
-    RESOURCE_SAMPLE = "resource_sample"  # periodic node or GPU utilization reading
-    SOURCE_EVENT = "source_event"  # a source's event with no mapping yet, kept raw in attrs
-    # Reserved: H and D only (no controller or Coordinator in S and A). Names may change once
-    # the controller contract is agreed.
-    PROPOSAL_RECEIVED = "proposal_received"  # proposal read by the harness
-    PROPOSAL_DECIDED = "proposal_decided"  # response: accepted, deferred, rejected, duplicated
-    PROPOSAL_ENACTED = "proposal_enacted"  # applied: the version changed
-    RESULT_DELIVERED = "result_delivered"  # result released to the controller
-    SUPERSEDED = "superseded"  # a task's lineage was dropped by an applied proposal
-    CANCEL_REQUESTED = "cancel_requested"  # cancellation asked for
-    CANCEL_ACKNOWLEDGED = "cancel_acknowledged"  # the runtime accepted it (logical)
-    CANCEL_UNSUPPORTED = "cancel_unsupported"  # the backend cannot cancel; the task runs on
+
+# ---------------------------------------------------------------------------------------------
+# Run: one job attempt of the whole pipeline
+# ---------------------------------------------------------------------------------------------
+class RunEvent(StrEnum):
+    """Start and end of a run."""
+
+    RUN_STARTED = "run_started"  # DR  the pipeline starts
+    RUN_ENDED = "run_ended"  # DR  the pipeline ends; attrs["outcome"]
+
+
+# ---------------------------------------------------------------------------------------------
+# Task: one attempt of one task, in lifecycle order
+# ---------------------------------------------------------------------------------------------
+class TaskEvent(StrEnum):
+    """Lifecycle of one attempt of one task, in order."""
+
+    CREATED = "created"  # AF HD  registered in the work graph
+    READY = "ready"  # AF CO  all dependencies done
+    QUEUED = "queued"  # AF     AsyncFlow's run loop picked it for submission
+    ADMITTED = "admitted"  # CO     admission control allowed it to start
+    SUBMITTED = "submitted"  # AF CO  handed to the execution backend
+    BACKEND_STARTED = "backend_started"  # AF CB  backend reports RUNNING
+    PAYLOAD_START = "payload_start"  # WK     science function begins
+    PAYLOAD_FINISH = "payload_finish"  # WK     science function ends
+    RESULT_AVAILABLE = "result_available"  # HD CO  the parent can use the validated result
+    TERMINAL_LOGICAL = "terminal_logical"  # AF CB  runtime reports the outcome; attrs["outcome"]
+    TERMINAL_PHYSICAL = "terminal_physical"  # CB     the task's process is confirmed gone
+    RESOURCES_RELEASED = "resources_released"  # CO     the held slot is free again
+    ATTEMPT_FAILED = "attempt_failed"  # HD CO  extra to a failed terminal: failure_kind, reason
+
+
+# ---------------------------------------------------------------------------------------------
+# Observation: things measured alongside tasks
+# ---------------------------------------------------------------------------------------------
+class ObservationEvent(StrEnum):
+    """Measurements and records that are not task lifecycle points."""
+
+    STAGE_EVENT = "stage_event"  # DR     stage-defined (name and details in attrs)
+    RESOURCE_SAMPLE = "resource_sample"  # AF     periodic node or GPU utilization reading
+    SOURCE_EVENT = "source_event"  # AF     a source's event with no mapping yet, kept raw
+
+
+# ---------------------------------------------------------------------------------------------
+# Control: proposals, delivery, supersession, cancellation. H and D only, all reserved:
+# S and A have no controller or Coordinator, so their metrics are not_applicable there.
+# Names may change once the controller contract is agreed.
+# ---------------------------------------------------------------------------------------------
+class ControlEvent(StrEnum):
+    """Steering by the scientific controller and its consequences. Reserved."""
+
+    PROPOSAL_RECEIVED = "proposal_received"  # CO  proposal read by the harness
+    PROPOSAL_DECIDED = "proposal_decided"  # CO  accepted, deferred, rejected or duplicated
+    PROPOSAL_ENACTED = "proposal_enacted"  # CO  applied: the graph version changed
+    RESULT_DELIVERED = "result_delivered"  # CO  result released to the controller
+    SUPERSEDED = "superseded"  # CO  a task's lineage was dropped by an applied proposal
+    CANCEL_REQUESTED = "cancel_requested"  # CO  cancellation asked for
+    CANCEL_ACKNOWLEDGED = "cancel_acknowledged"  # CO  the runtime accepted it (logical)
+    CANCEL_UNSUPPORTED = "cancel_unsupported"  # CO  the backend cannot cancel; the task runs on
+
+
+EventType = RunEvent | TaskEvent | ObservationEvent | ControlEvent
+ALL_EVENT_TYPES: tuple[EventType, ...] = (*RunEvent, *TaskEvent, *ObservationEvent, *ControlEvent)
+RESERVED: frozenset[EventType] = frozenset(ControlEvent)
 
 
 class Outcome(StrEnum):
-    """How an attempt or run ended; the value of ``attrs["outcome"]`` on terminal and run_ended."""
+    """How an attempt or run ended: ``attrs["outcome"]`` on terminal_logical and run_ended."""
 
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
 
 
-RESERVED: frozenset[EventType] = frozenset(
-    {
-        EventType.PROPOSAL_RECEIVED,
-        EventType.PROPOSAL_DECIDED,
-        EventType.PROPOSAL_ENACTED,
-        EventType.RESULT_DELIVERED,
-        EventType.SUPERSEDED,
-        EventType.CANCEL_REQUESTED,
-        EventType.CANCEL_ACKNOWLEDGED,
-        EventType.CANCEL_UNSUPPORTED,
-    }
-)
-
-# Events about one attempt of one task. AEH's own writers must name both the task and the attempt.
-TASK_EVENTS: frozenset[EventType] = frozenset(
-    {
-        EventType.CREATED,
-        EventType.READY,
-        EventType.QUEUED,
-        EventType.ADMITTED,
-        EventType.SUBMITTED,
-        EventType.BACKEND_STARTED,
-        EventType.PAYLOAD_START,
-        EventType.PAYLOAD_FINISH,
-        EventType.RESULT_AVAILABLE,
-        EventType.TERMINAL,
-        EventType.TERMINAL_PHYSICAL,
-        EventType.RESOURCES_RELEASED,
-        EventType.ATTEMPT_FAILED,
-    }
-)
-
 # Writers that are not AEH and do not know AEH's ids. Their task_id is their own (AsyncFlow's uid,
 # one per attempt), joined to an AEH attempt later, so the identity rule does not apply to them.
 FOREIGN_SOURCES: frozenset[str] = frozenset({"asyncflow"})
 
 # Events that must say how something ended.
-_OUTCOME_EVENTS = frozenset({EventType.TERMINAL, EventType.RUN_ENDED})
+_OUTCOME_EVENTS: frozenset[EventType] = frozenset({TaskEvent.TERMINAL_LOGICAL, RunEvent.RUN_ENDED})
 
 
 @dataclass(frozen=True, config=ConfigDict(strict=True))
@@ -108,7 +118,7 @@ class Event:
 
     Attributes:
         event_id: Unique id of this event.
-        event_type: Registered type.
+        event_type: Registered type, from any of the four groups.
         run_id: Run this event belongs to.
         source: Which writer emitted it, e.g. ``handle``, ``worker`` or ``asyncflow``.
         schema_version: Schema version, 1 for this module.
@@ -155,7 +165,9 @@ class Event:
             raise NotImplementedError(f"event type {self.event_type.value} is reserved")
         if (self.clock_id is None) != (self.t_mono is None):
             raise ValueError("clock_id and t_mono must be set together or both None")
-        aeh_task_event = self.event_type in TASK_EVENTS and self.source not in FOREIGN_SOURCES
+        aeh_task_event = (
+            isinstance(self.event_type, TaskEvent) and self.source not in FOREIGN_SOURCES
+        )
         if aeh_task_event and (self.task_id is None or self.attempt_id is None):
             raise ValueError(
                 f"{self.event_type.value} from {self.source} needs task_id and attempt_id"

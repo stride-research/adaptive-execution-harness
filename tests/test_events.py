@@ -7,13 +7,23 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from aeh.observe.events import RESERVED, Event, EventType, dump_event, load_event
+from aeh.observe.events import (
+    ALL_EVENT_TYPES,
+    RESERVED,
+    Event,
+    EventType,
+    ObservationEvent,
+    RunEvent,
+    TaskEvent,
+    dump_event,
+    load_event,
+)
 
 
 def make(**over: Any) -> Event:
     base: dict[str, Any] = {
         "event_id": "e1",
-        "event_type": EventType.PAYLOAD_START,
+        "event_type": TaskEvent.PAYLOAD_START,
         "run_id": "run-1",
         "source": "worker",
         "schema_version": 1,
@@ -32,7 +42,7 @@ def make(**over: Any) -> Event:
     return Event(**base)
 
 
-@pytest.mark.parametrize("etype", [t for t in EventType if t not in RESERVED])
+@pytest.mark.parametrize("etype", [t for t in ALL_EVENT_TYPES if t not in RESERVED])
 def test_json_round_trip_every_implemented_type(etype: EventType) -> None:
     event = make(event_type=etype)
     assert load_event(dump_event(event)) == event
@@ -101,10 +111,10 @@ def test_foreign_sources_need_no_aeh_identity() -> None:
 
 
 def test_non_task_events_need_no_identity() -> None:
-    make(event_type=EventType.RESOURCE_SAMPLE, task_id=None, attempt_id=None, attrs={})
+    make(event_type=ObservationEvent.RESOURCE_SAMPLE, task_id=None, attempt_id=None, attrs={})
 
 
-@pytest.mark.parametrize("etype", [EventType.TERMINAL, EventType.RUN_ENDED])
+@pytest.mark.parametrize("etype", [TaskEvent.TERMINAL_LOGICAL, RunEvent.RUN_ENDED])
 def test_outcome_is_required_and_checked(etype: EventType) -> None:
     assert make(event_type=etype, attrs={"outcome": "cancelled"}).attrs["outcome"] == "cancelled"
     with pytest.raises(ValidationError, match="outcome"):
