@@ -55,11 +55,11 @@ class TaskEvent(StrEnum):
     QUEUED = "queued"  # AF     AsyncFlow's run loop picked it for submission
     ADMITTED = "admitted"  # CO     admission control allowed it to start
     SUBMITTED = "submitted"  # AF     AsyncFlow handed it to the execution backend
-    BACKEND_STARTED = "backend_started"  # AF CB  backend reports RUNNING
+    BACKEND_STARTED = "backend_started"  # AF     the backend reports RUNNING
     PAYLOAD_START = "payload_start"  # WK     science function begins
     PAYLOAD_FINISH = "payload_finish"  # WK     science function ends
     RESULT_AVAILABLE = "result_available"  # HD CO  the parent can use the validated result
-    TERMINAL_LOGICAL = "terminal_logical"  # AF CB  runtime reports the outcome; attrs["outcome"]
+    TERMINAL = "terminal"  # AF     the runtime reports how the attempt ended; attrs["outcome"]
     ATTEMPT_FAILED = "attempt_failed"  # HD CO  extra to a failed terminal: failure_kind, reason
 
 
@@ -99,7 +99,7 @@ RESERVED: frozenset[EventType] = frozenset(ControlEvent)
 
 
 class Outcome(StrEnum):
-    """How an attempt or run ended: ``attrs["outcome"]`` on terminal_logical and run_ended."""
+    """How an attempt or run ended: ``attrs["outcome"]`` on terminal and run_ended."""
 
     COMPLETED = "completed"
     FAILED = "failed"
@@ -111,7 +111,7 @@ class Outcome(StrEnum):
 FOREIGN_SOURCES: frozenset[str] = frozenset({"asyncflow"})
 
 # Events that must say how something ended.
-_OUTCOME_EVENTS: frozenset[EventType] = frozenset({TaskEvent.TERMINAL_LOGICAL, RunEvent.RUN_ENDED})
+_OUTCOME_EVENTS: frozenset[EventType] = frozenset({TaskEvent.TERMINAL, RunEvent.RUN_ENDED})
 
 
 @dataclass(frozen=True, config=ConfigDict(strict=True))

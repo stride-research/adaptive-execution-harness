@@ -34,9 +34,9 @@ _MAP: dict[str, tuple[EventType, dict[str, AttrValue]]] = {
     "TaskQueued": (TaskEvent.QUEUED, {}),
     "TaskSubmitted": (TaskEvent.SUBMITTED, {}),
     "TaskStarted": (TaskEvent.BACKEND_STARTED, {}),
-    "TaskCompleted": (TaskEvent.TERMINAL_LOGICAL, {"outcome": Outcome.COMPLETED.value}),
-    "TaskFailed": (TaskEvent.TERMINAL_LOGICAL, {"outcome": Outcome.FAILED.value}),
-    "TaskCanceled": (TaskEvent.TERMINAL_LOGICAL, {"outcome": Outcome.CANCELLED.value}),
+    "TaskCompleted": (TaskEvent.TERMINAL, {"outcome": Outcome.COMPLETED.value}),
+    "TaskFailed": (TaskEvent.TERMINAL, {"outcome": Outcome.FAILED.value}),
+    "TaskCanceled": (TaskEvent.TERMINAL, {"outcome": Outcome.CANCELLED.value}),
     "ResourceUpdate": (ObservationEvent.RESOURCE_SAMPLE, {}),
 }
 

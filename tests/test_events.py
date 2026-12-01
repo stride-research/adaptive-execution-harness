@@ -112,7 +112,7 @@ def test_non_task_events_need_no_identity() -> None:
     make(event_type=ObservationEvent.RESOURCE_SAMPLE, task_id=None, attempt_id=None, attrs={})
 
 
-@pytest.mark.parametrize("etype", [TaskEvent.TERMINAL_LOGICAL, RunEvent.RUN_ENDED])
+@pytest.mark.parametrize("etype", [TaskEvent.TERMINAL, RunEvent.RUN_ENDED])
 def test_outcome_is_required_and_checked(etype: EventType) -> None:
     assert make(event_type=etype, attrs={"outcome": "cancelled"}).attrs["outcome"] == "cancelled"
     with pytest.raises(ValidationError, match="outcome"):

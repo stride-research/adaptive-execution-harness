@@ -48,9 +48,9 @@ def collect() -> tuple[AsyncFlowBridge, list[Event]]:
         ("TaskQueued", TaskEvent.QUEUED, None),
         ("TaskSubmitted", TaskEvent.SUBMITTED, None),
         ("TaskStarted", TaskEvent.BACKEND_STARTED, None),
-        ("TaskCompleted", TaskEvent.TERMINAL_LOGICAL, Outcome.COMPLETED),
-        ("TaskFailed", TaskEvent.TERMINAL_LOGICAL, Outcome.FAILED),
-        ("TaskCanceled", TaskEvent.TERMINAL_LOGICAL, Outcome.CANCELLED),
+        ("TaskCompleted", TaskEvent.TERMINAL, Outcome.COMPLETED),
+        ("TaskFailed", TaskEvent.TERMINAL, Outcome.FAILED),
+        ("TaskCanceled", TaskEvent.TERMINAL, Outcome.CANCELLED),
         ("ResourceUpdate", ObservationEvent.RESOURCE_SAMPLE, None),
     ],
 )
@@ -67,7 +67,7 @@ def test_mapping(name: str, etype: EventType, outcome: Outcome | None) -> None:
 def test_bridge_never_emits_attempt_failed() -> None:
     bridge, out = collect()
     bridge.on_event(FakeEvent("TaskFailed"))
-    assert [e.event_type for e in out] == [TaskEvent.TERMINAL_LOGICAL]
+    assert [e.event_type for e in out] == [TaskEvent.TERMINAL]
 
 
 def test_unmapped_type_is_kept_as_source_event() -> None:
