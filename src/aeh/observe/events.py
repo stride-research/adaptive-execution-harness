@@ -55,8 +55,6 @@ class TaskEvent(StrEnum):
     PAYLOAD_FINISH = "payload_finish"  # WK     science function ends
     RESULT_AVAILABLE = "result_available"  # HD CO  the parent can use the validated result
     TERMINAL_LOGICAL = "terminal_logical"  # AF CB  runtime reports the outcome; attrs["outcome"]
-    TERMINAL_PHYSICAL = "terminal_physical"  # CB     the task's process is confirmed gone
-    RESOURCES_RELEASED = "resources_released"  # CO     the held slot is free again
     ATTEMPT_FAILED = "attempt_failed"  # HD CO  extra to a failed terminal: failure_kind, reason
 
 
@@ -72,21 +70,23 @@ class ObservationEvent(StrEnum):
 
 
 # ---------------------------------------------------------------------------------------------
-# Control: proposals, delivery, supersession, cancellation. H and D only, all reserved:
+# Control: proposals, delivery and supersession. H and D only, all reserved:
 # S and A have no controller or Coordinator, so their metrics are not_applicable there.
 # Names may change once the controller contract is agreed.
 # ---------------------------------------------------------------------------------------------
 class ControlEvent(StrEnum):
-    """Steering by the scientific controller and its consequences. Reserved."""
+    """Steering by the scientific controller and its consequences. Reserved.
+
+    Cancellation, physical termination and resource release are left out on purpose (2026-11-30):
+    neither AsyncFlow nor RHAPSODY's Dragon backends observe a task's process ending on a normal
+    completion, and cancellation is not needed yet. Add them with the H/D cancellation work.
+    """
 
     PROPOSAL_RECEIVED = "proposal_received"  # CO  proposal read by the harness
     PROPOSAL_DECIDED = "proposal_decided"  # CO  accepted, deferred, rejected or duplicated
     PROPOSAL_ENACTED = "proposal_enacted"  # CO  applied: the graph version changed
     RESULT_DELIVERED = "result_delivered"  # CO  result released to the controller
     SUPERSEDED = "superseded"  # CO  a task's lineage was dropped by an applied proposal
-    CANCEL_REQUESTED = "cancel_requested"  # CO  cancellation asked for
-    CANCEL_ACKNOWLEDGED = "cancel_acknowledged"  # CO  the runtime accepted it (logical)
-    CANCEL_UNSUPPORTED = "cancel_unsupported"  # CO  the backend cannot cancel; the task runs on
 
 
 EventType = RunEvent | TaskEvent | ObservationEvent | ControlEvent

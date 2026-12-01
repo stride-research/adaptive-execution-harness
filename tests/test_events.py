@@ -94,9 +94,6 @@ def test_reserved_set_is_registered_in_the_enum() -> None:
         "proposal_enacted",
         "result_delivered",
         "superseded",
-        "cancel_requested",
-        "cancel_acknowledged",
-        "cancel_unsupported",
     }
 
 
