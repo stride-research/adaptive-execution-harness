@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from aeh.observe import discord
+from aeh.observe.notify import discord
 
 
 class Sent:

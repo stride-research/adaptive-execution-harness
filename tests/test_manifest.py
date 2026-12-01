@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from aeh.observe.manifest import (
+from aeh.observe.run.manifest import (
     Backend,
     CacheState,
     CheckoutState,

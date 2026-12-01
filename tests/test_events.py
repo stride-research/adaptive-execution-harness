@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from aeh.observe.events import (
+from aeh.observe.events.schema import (
     RESERVED,
     Event,
     EventType,

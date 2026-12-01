@@ -17,7 +17,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-from aeh.observe.events import (
+from aeh.observe.events.schema import (
     SCHEMA_VERSION,
     AttrValue,
     Event,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from aeh.observe.events import Event, load_event
+from aeh.observe.events.schema import Event, load_event
 
 
 @dataclass(frozen=True)

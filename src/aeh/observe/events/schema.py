@@ -20,7 +20,7 @@ AttrValue = Scalar | list[Scalar]
 # ``EventType`` accepts a member of any of them. Each value is unique across all four.
 #
 # Writers, named in the comments below:
-#   AF = AsyncFlow bridge (aeh.observe.asyncflow_bridge). Foreign source, wall clock only.
+#   AF = AsyncFlow bridge (aeh.observe.sources.asyncflow). Foreign source, wall clock only.
 #        The only writer implemented today.
 #   HD = AEH Handle, in the parent process (monotonic clock). Planned.
 #   CB = AEH's own RHAPSODY register_callback, in the parent (monotonic clock). Planned.

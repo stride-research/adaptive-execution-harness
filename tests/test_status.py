@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from aeh.observe.status import Measurement, Status
+from aeh.observe.measures.status import Measurement, Status
 
 
 def test_six_statuses() -> None:

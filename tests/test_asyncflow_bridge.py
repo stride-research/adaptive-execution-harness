@@ -7,9 +7,16 @@ from typing import Any
 
 import pytest
 
-from aeh.observe.asyncflow_bridge import AsyncFlowBridge, attach
-from aeh.observe.events import Event, EventType, ObservationEvent, Outcome, TaskEvent, load_event
-from aeh.observe.sink import JsonlSink
+from aeh.observe.events.schema import (
+    Event,
+    EventType,
+    ObservationEvent,
+    Outcome,
+    TaskEvent,
+    load_event,
+)
+from aeh.observe.events.sink import JsonlSink
+from aeh.observe.sources.asyncflow import AsyncFlowBridge, attach
 
 
 @dataclass

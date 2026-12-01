@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import IO
 
-from aeh.observe.events import Event, dump_event
+from aeh.observe.events.schema import Event, dump_event
 
 log = logging.getLogger(__name__)
 
