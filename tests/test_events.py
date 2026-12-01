@@ -8,7 +8,6 @@ import pytest
 from pydantic import ValidationError
 
 from aeh.observe.events import (
-    ALL_EVENT_TYPES,
     RESERVED,
     Event,
     EventType,
@@ -42,7 +41,9 @@ def make(**over: Any) -> Event:
     return Event(**base)
 
 
-@pytest.mark.parametrize("etype", [t for t in ALL_EVENT_TYPES if t not in RESERVED])
+@pytest.mark.parametrize(
+    "etype", [t for group in (RunEvent, TaskEvent, ObservationEvent) for t in group]
+)
 def test_json_round_trip_every_implemented_type(etype: EventType) -> None:
     event = make(event_type=etype)
     assert load_event(dump_event(event)) == event

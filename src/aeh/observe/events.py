@@ -90,7 +90,6 @@ class ControlEvent(StrEnum):
 
 
 EventType = RunEvent | TaskEvent | ObservationEvent | ControlEvent
-ALL_EVENT_TYPES: tuple[EventType, ...] = (*RunEvent, *TaskEvent, *ObservationEvent, *ControlEvent)
 RESERVED: frozenset[EventType] = frozenset(ControlEvent)
 
 
