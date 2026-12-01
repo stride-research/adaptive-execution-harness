@@ -85,12 +85,12 @@ def test_no_monotonic_clock_and_utc_from_event_time() -> None:
     assert event.t_received is not None
 
 
-def test_local_seq_increments_for_every_event() -> None:
+def test_counter_increments_for_every_event() -> None:
     bridge, out = collect()
     bridge.on_event(FakeEvent("TaskCreated"))
     bridge.on_event(FakeEvent("SomethingNew"))
     bridge.on_event(FakeEvent("TaskSubmitted"))
-    assert [e.local_seq for e in out] == [0, 1, 2]
+    assert [e.counter for e in out] == [0, 1, 2]
 
 
 def test_shared_fields_go_to_the_envelope_and_the_rest_to_af_attrs() -> None:

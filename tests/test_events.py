@@ -29,7 +29,7 @@ def make(**over: Any) -> Event:
         "host": "node042",
         "pid": 4242,
         "clock_id": "node042:boot-2c",
-        "local_seq": 0,
+        "counter": 0,
         "t_mono": 9_100_000_000,
         "t_utc": datetime(2026, 11, 28, 10, 0, tzinfo=UTC),
         "t_received": None,
@@ -66,7 +66,7 @@ def test_dump_is_a_single_line() -> None:
 
 def test_frozen() -> None:
     with pytest.raises(FrozenInstanceError):
-        make().local_seq = 5  # type: ignore[misc]
+        make().counter = 5  # type: ignore[misc]
 
 
 def test_asyncflow_style_event_has_no_monotonic_clock() -> None:
@@ -125,7 +125,7 @@ def test_rejects_wrong_schema_version_and_negative_fields() -> None:
     with pytest.raises(ValidationError):
         make(schema_version=2)
     with pytest.raises(ValidationError):
-        make(local_seq=-1)
+        make(counter=-1)
     with pytest.raises(ValidationError):
         make(pid=-1)
 
@@ -148,4 +148,4 @@ def test_attrs_hold_scalars_and_lists_of_scalars_only() -> None:
 
 def test_replace_keeps_validation() -> None:
     with pytest.raises(ValidationError):
-        replace(make(), local_seq=-5)
+        replace(make(), counter=-5)

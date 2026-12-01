@@ -181,7 +181,7 @@ class AsyncFlowBridge:
             host=self._host,
             pid=os.getpid(),
             clock_id=None,
-            local_seq=self._seq,
+            counter=self._seq,
             t_mono=None,
             t_utc=t_utc,
             t_received=datetime.now(UTC),

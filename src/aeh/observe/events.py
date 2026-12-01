@@ -43,13 +43,18 @@ class RunEvent(StrEnum):
 # Task: one attempt of one task, in lifecycle order
 # ---------------------------------------------------------------------------------------------
 class TaskEvent(StrEnum):
-    """Lifecycle of one attempt of one task, in order."""
+    """Lifecycle of one attempt of one task, in order.
+
+    ready, queued and submitted are AsyncFlow's points in every configuration. The Coordinator's
+    own readiness, admission and dispatch are different points; dispatch to AsyncFlow is closer
+    to ``created``. Its other points get their own types when the Coordinator is built.
+    """
 
     CREATED = "created"  # AF HD  registered in the work graph
-    READY = "ready"  # AF CO  all dependencies done
+    READY = "ready"  # AF     AsyncFlow: all dependencies done
     QUEUED = "queued"  # AF     AsyncFlow's run loop picked it for submission
     ADMITTED = "admitted"  # CO     admission control allowed it to start
-    SUBMITTED = "submitted"  # AF CO  handed to the execution backend
+    SUBMITTED = "submitted"  # AF     AsyncFlow handed it to the execution backend
     BACKEND_STARTED = "backend_started"  # AF CB  backend reports RUNNING
     PAYLOAD_START = "payload_start"  # WK     science function begins
     PAYLOAD_FINISH = "payload_finish"  # WK     science function ends
@@ -124,7 +129,8 @@ class Event:
         host: Host name of the emitting process.
         pid: Process id of the emitting process.
         clock_id: Identity of the monotonic clock behind ``t_mono``; None if the source has none.
-        local_seq: This writer's running event number from 0, to detect lost events.
+        counter: This process's running event number from 0 (the spec's ``local_seq``), to detect
+            lost events.
         t_mono: Monotonic nanoseconds; compare only within one ``clock_id``. None if no clock.
         t_utc: Wall-clock time, when available.
         t_received: Collector receipt time; None at emission.
@@ -147,7 +153,7 @@ class Event:
     host: str
     pid: Annotated[int, Field(ge=0)]
     clock_id: str | None
-    local_seq: Annotated[int, Field(ge=0)]
+    counter: Annotated[int, Field(ge=0)]
     t_mono: Annotated[int, Field(ge=0)] | None
     t_utc: datetime | None
     t_received: datetime | None

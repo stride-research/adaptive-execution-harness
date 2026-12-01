@@ -16,7 +16,7 @@ class JsonlSink:
     """Append-only JSONL writer for one source process.
 
     A failed write is counted and logged, never raised, so observation cannot break the run. The
-    ``local_seq`` in the envelope then shows the gap to any reader.
+    ``counter`` in the envelope then shows the gap to any reader.
 
     Attributes:
         path: The file being written.

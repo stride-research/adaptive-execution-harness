@@ -21,7 +21,7 @@ def ev(n: int) -> Event:
         host="h",
         pid=1,
         clock_id=None,
-        local_seq=n,
+        counter=n,
         t_mono=None,
         t_utc=datetime(2026, 11, 30, tzinfo=UTC),
         t_received=None,
@@ -36,7 +36,7 @@ def test_clean_file(tmp_path: Path) -> None:
     path = tmp_path / "a.jsonl"
     path.write_bytes(lines(ev(0), ev(1)))
     result = read_events(path)
-    assert [e.local_seq for e in result.events] == [0, 1]
+    assert [e.counter for e in result.events] == [0, 1]
     assert not result.incomplete
     assert result.bad_lines == []
 
@@ -58,7 +58,7 @@ def test_torn_last_line_is_dropped_and_marked_incomplete(tmp_path: Path) -> None
     path = tmp_path / "a.jsonl"
     path.write_bytes(lines(ev(0), ev(1)) + dump_event(ev(2)).encode()[:40])
     result = read_events(path)
-    assert [e.local_seq for e in result.events] == [0, 1]
+    assert [e.counter for e in result.events] == [0, 1]
     assert result.incomplete
     assert result.bad_lines == []
 
@@ -67,7 +67,7 @@ def test_torn_multibyte_character_at_the_end(tmp_path: Path) -> None:
     path = tmp_path / "a.jsonl"
     path.write_bytes(lines(ev(0)) + '{"x": "é'.encode()[:-1])
     result = read_events(path)
-    assert [e.local_seq for e in result.events] == [0]
+    assert [e.counter for e in result.events] == [0]
     assert result.incomplete
 
 
@@ -75,7 +75,7 @@ def test_whole_event_missing_only_its_newline_is_kept_but_incomplete(tmp_path: P
     path = tmp_path / "a.jsonl"
     path.write_bytes(lines(ev(0)) + dump_event(ev(1)).encode())
     result = read_events(path)
-    assert [e.local_seq for e in result.events] == [0, 1]
+    assert [e.counter for e in result.events] == [0, 1]
     assert result.incomplete
 
 
@@ -83,7 +83,7 @@ def test_corrupt_middle_line_is_reported_not_skipped_silently(tmp_path: Path) ->
     path = tmp_path / "a.jsonl"
     path.write_bytes(lines(ev(0)) + b"not json\n" + lines(ev(2)))
     result = read_events(path)
-    assert [e.local_seq for e in result.events] == [0, 2]
+    assert [e.counter for e in result.events] == [0, 2]
     assert result.bad_lines == [2]
     assert not result.incomplete
 
@@ -100,5 +100,5 @@ def test_sink_fsyncs_every_event_and_reader_round_trips(
     sink.close()
     assert len(calls) == 2
     result = read_events(tmp_path / "events" / "a.jsonl")
-    assert [e.local_seq for e in result.events] == [0, 1]
+    assert [e.counter for e in result.events] == [0, 1]
     assert not result.incomplete
