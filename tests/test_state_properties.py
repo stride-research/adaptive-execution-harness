@@ -1,0 +1,160 @@
+"""Property tests for Task.apply: random legal lifecycles fold, any corruption raises.
+
+A legal lifecycle is generated as a list of (point, attempt, outcome) steps and turned into
+events with rising monotonic times. AsyncFlow events are added per attempt without duplicates.
+"""
+
+from datetime import UTC, datetime
+from typing import Any
+
+from hypothesis import given
+from hypothesis import strategies as st
+
+from aeh.contract.ids import TaskId
+from aeh.observe.events.schema import Event, Outcome, TaskEvent
+from aeh.observe.state.fold import fold
+from aeh.observe.state.task import AEH_ORDER, IllegalTransition, Task
+
+T = TaskEvent
+TID = TaskId.parse("t-fold-dock1-3")
+AF_POINTS = [T.CREATED, T.READY, T.QUEUED, T.SUBMITTED, T.BACKEND_STARTED, T.TERMINAL]
+
+Step = tuple[TaskEvent, int, Outcome | None]
+
+
+def make(step: Step, n: int) -> Event:
+    etype, k, outcome = step
+    return Event(
+        event_id=f"e{n}",
+        event_type=etype,
+        run_id="r",
+        source="handle",
+        schema_version=1,
+        host="fortran",
+        pid=100,
+        clock_id="fortran:boot-a",
+        counter=n,
+        t_mono=1_000 + n,
+        t_utc=datetime(2026, 12, 1, tzinfo=UTC),
+        t_received=None,
+        task_id=str(TID),
+        attempt_id=f"{TID}-a{k}",
+        attrs={} if outcome is None else {"outcome": outcome.value},
+    )
+
+
+def make_af(etype: TaskEvent, k: int, n: int) -> Event:
+    attrs: dict[str, Any] = {"af.workflow_id": f"{TID}-a{k}"}
+    if etype is T.TERMINAL:
+        attrs["outcome"] = "completed"
+    return Event(
+        event_id=f"af{n}",
+        event_type=etype,
+        run_id="r",
+        source="asyncflow",
+        schema_version=1,
+        host="fortran",
+        pid=100,
+        clock_id=None,
+        counter=10_000 + n,
+        t_mono=None,
+        t_utc=datetime(2026, 12, 1, tzinfo=UTC),
+        t_received=None,
+        task_id=f"task.{n:06d}",
+        attrs=attrs,
+    )
+
+
+@st.composite
+def lifecycles(draw: st.DrawFn) -> list[Step]:
+    """A legal sequence of AEH points for one task: one attempt, or a failure and a retry."""
+    n_attempts = draw(st.integers(1, 2))
+    steps: list[Step] = [(T.CREATED, 1, None)]
+    for k in range(1, n_attempts + 1):
+        steps += [(p, k, None) for p in AEH_ORDER[:-1] if draw(st.booleans())]
+        last = k == n_attempts
+        if last and not draw(st.booleans()):
+            break  # still running, or killed without a terminal
+        outcome = Outcome.FAILED if not last else draw(st.sampled_from(Outcome))
+        steps.append((T.TERMINAL, k, outcome))
+        if outcome is Outcome.FAILED and draw(st.booleans()):
+            steps.append((T.ATTEMPT_FAILED, k, None))
+    return steps
+
+
+def to_events(steps: list[Step]) -> list[Event]:
+    return [make(step, n) for n, step in enumerate(steps)]
+
+
+@st.composite
+def with_asyncflow(draw: st.DrawFn) -> tuple[list[Event], list[Event]]:
+    """AEH events in order, plus AsyncFlow events for the same attempts (no duplicates)."""
+    steps = draw(lifecycles())
+    attempts = sorted({k for _, k, _ in steps})
+    foreign = [
+        make_af(p, k, n)
+        for n, (k, p) in enumerate((k, p) for k in attempts for p in AF_POINTS)
+        if draw(st.booleans())
+    ]
+    return to_events(steps), foreign
+
+
+def run(events: list[Event]) -> Task:
+    task = Task(TID)
+    for ev in events:
+        task.apply(ev)
+    return task
+
+
+@given(lifecycles())
+def test_legal_lifecycles_fold_and_keep_invariants(steps: list[Step]) -> None:
+    task = run(to_events(steps))
+    assert task.created is not None
+    begun = [a for a in task.attempts.values() if a.points]
+    assert len(begun) <= 2
+    for a in begun:
+        lifecycle = [p for p in a.points if p is not T.ATTEMPT_FAILED]
+        assert lifecycle == sorted(lifecycle, key=AEH_ORDER.index)
+        assert (T.TERMINAL in a.points) == (a.outcome is not None)
+        if T.ATTEMPT_FAILED in a.points:
+            assert a.outcome is Outcome.FAILED
+    if 2 in task.attempts:
+        assert task.attempts[1].outcome is Outcome.FAILED
+
+
+@given(lifecycles(), st.data())
+def test_any_corruption_raises_illegal_transition(steps: list[Step], data: st.DataObject) -> None:
+    choices = ["duplicate"] + (["swap", "drop_created"] if len(steps) > 1 else [])
+    mutation = data.draw(st.sampled_from(choices))
+    bad = list(steps)
+    if mutation == "duplicate":
+        i = data.draw(st.integers(0, len(bad) - 1))
+        bad.insert(i + 1, bad[i])
+    elif mutation == "swap":
+        i = data.draw(st.integers(0, len(bad) - 2))
+        # Neighbours half the time: most boundary bugs sit between two adjacent steps.
+        adjacent = data.draw(st.booleans())
+        j = i + 1 if adjacent else data.draw(st.integers(i + 1, len(bad) - 1))
+        bad[i], bad[j] = bad[j], bad[i]
+    else:
+        bad = bad[1:]
+    try:
+        run(to_events(bad))
+    except IllegalTransition:
+        return
+    raise AssertionError(f"{mutation} was accepted: {[(p.value, k) for p, k, _ in bad]}")
+
+
+@given(with_asyncflow(), st.randoms(use_true_random=False))
+def test_live_and_offline_give_the_same_task(
+    generated: tuple[list[Event], list[Event]], rnd: Any
+) -> None:
+    aeh, foreign = generated
+    # live: AsyncFlow events interleaved at random positions, applied as they come
+    live = list(aeh)
+    for ev in foreign:
+        live.insert(rnd.randint(0, len(live)), ev)
+    # offline: the whole bundle in any file order
+    bundle = aeh + foreign
+    rnd.shuffle(bundle)
+    assert fold(bundle) == {TID: run(live)}

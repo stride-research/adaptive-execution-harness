@@ -106,7 +106,8 @@ class Outcome(StrEnum):
 
 
 # Writers that are not AEH and do not know AEH's ids. Their task_id is their own (AsyncFlow's uid,
-# one per attempt), joined to an AEH attempt later, so the identity rule does not apply to them.
+# one per attempt), so the identity rule does not apply to them. An AsyncFlow event is joined to
+# its AEH attempt by attrs["af.workflow_id"], which the Handle sets to the attempt id at the call.
 FOREIGN_SOURCES: frozenset[str] = frozenset({"asyncflow"})
 
 # Events that must say how something ended.

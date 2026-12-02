@@ -1,0 +1,207 @@
+"""Tests for Task.apply and fold: legal lifecycles, illegal transitions, AsyncFlow joining."""
+
+from datetime import UTC, datetime
+from itertools import count
+from typing import Any
+
+import pytest
+
+from aeh.contract.ids import TaskId
+from aeh.observe.events.schema import Event, ObservationEvent, Outcome, TaskEvent
+from aeh.observe.state.fold import fold
+from aeh.observe.state.task import IllegalTransition, Task
+
+T = TaskEvent
+TID = TaskId.parse("t-fold-dock1-3")
+A1 = "t-fold-dock1-3-a1"
+A2 = "t-fold-dock1-3-a2"
+_tick = count()
+
+
+def aeh(etype: TaskEvent, attempt: str = A1, **over: Any) -> Event:
+    n = next(_tick)
+    base: dict[str, Any] = {
+        "event_id": f"e{n}",
+        "event_type": etype,
+        "run_id": "41054_r0",
+        "source": "handle",
+        "schema_version": 1,
+        "host": "fortran",
+        "pid": 100,
+        "clock_id": "fortran:boot-a",
+        "counter": n,
+        "t_mono": 1_000 + n,
+        "t_utc": datetime(2026, 12, 1, tzinfo=UTC),
+        "t_received": None,
+        "task_id": attempt.rsplit("-a", 1)[0],
+        "attempt_id": attempt,
+        "attrs": {},
+    }
+    base.update(over)
+    return Event(**base)
+
+
+def terminal(outcome: Outcome, attempt: str = A1) -> Event:
+    return aeh(T.TERMINAL, attempt, attrs={"outcome": outcome.value})
+
+
+def af(etype: TaskEvent, tag: str | None = A1, **attrs: Any) -> Event:
+    if tag is not None:
+        attrs["af.workflow_id"] = tag
+    if etype is T.TERMINAL:
+        attrs.setdefault("outcome", "completed")
+    return aeh(
+        etype,
+        source="asyncflow",
+        clock_id=None,
+        t_mono=None,
+        task_id="task.000007",
+        attempt_id=None,
+        attrs=attrs,
+    )
+
+
+def run(events: list[Event]) -> Task:
+    task = Task(TID)
+    for ev in events:
+        task.apply(ev)
+    return task
+
+
+def test_retry_after_a_system_failure_folds() -> None:
+    task = run(
+        [
+            aeh(T.CREATED),
+            aeh(T.PAYLOAD_START),
+            terminal(Outcome.FAILED),
+            aeh(T.ATTEMPT_FAILED),
+            aeh(T.PAYLOAD_START, A2),
+            aeh(T.PAYLOAD_FINISH, A2),
+            aeh(T.RESULT_AVAILABLE, A2),
+            terminal(Outcome.COMPLETED, A2),
+        ]
+    )
+    assert task.stage == "fold"
+    assert [a.outcome for a in task.attempts.values()] == [Outcome.FAILED, Outcome.COMPLETED]
+    assert T.PAYLOAD_FINISH not in task.attempts[1].points  # skipped points are allowed
+
+
+def test_attempt_without_terminal_has_no_outcome() -> None:
+    task = run([aeh(T.CREATED), aeh(T.PAYLOAD_START)])
+    assert task.attempts[1].outcome is None
+
+
+@pytest.mark.parametrize(
+    ("events", "message"),
+    [
+        (lambda: [aeh(T.PAYLOAD_START)], "before created"),
+        (lambda: [aeh(T.CREATED), aeh(T.CREATED)], "created twice"),
+        (lambda: [aeh(T.CREATED, A2)], "expected attempt 1"),
+        (
+            lambda: [aeh(T.CREATED), aeh(T.PAYLOAD_START), aeh(T.PAYLOAD_START)],
+            "payload_start twice",
+        ),
+        (
+            lambda: [aeh(T.CREATED), aeh(T.PAYLOAD_FINISH), aeh(T.PAYLOAD_START)],
+            "payload_start after payload_finish",
+        ),
+        (
+            lambda: [aeh(T.CREATED), terminal(Outcome.COMPLETED), aeh(T.RESULT_AVAILABLE)],
+            "after terminal",
+        ),
+        (lambda: [aeh(T.CREATED), aeh(T.SUBMITTED)], "not a point AEH writes"),
+        (
+            lambda: [aeh(T.CREATED), aeh(T.PAYLOAD_START), aeh(T.PAYLOAD_START, A2)],
+            "opened before attempt 1 failed",
+        ),
+        (
+            lambda: [aeh(T.CREATED), terminal(Outcome.CANCELLED), aeh(T.PAYLOAD_START, A2)],
+            "opened before attempt 1 failed",
+        ),
+        (
+            lambda: [
+                aeh(T.CREATED),
+                terminal(Outcome.FAILED),
+                terminal(Outcome.FAILED, A2),
+                aeh(T.PAYLOAD_START, "t-fold-dock1-3-a3"),
+            ],
+            "more than 2 attempts",
+        ),
+        (
+            lambda: [aeh(T.CREATED), terminal(Outcome.COMPLETED), aeh(T.ATTEMPT_FAILED)],
+            "without a failed terminal",
+        ),
+        (
+            lambda: [
+                aeh(T.CREATED),
+                terminal(Outcome.FAILED),
+                aeh(T.PAYLOAD_START, A2),
+                aeh(T.ATTEMPT_FAILED),
+            ],
+            "after the retry began",
+        ),
+    ],
+)
+def test_illegal_transitions_raise(events: Any, message: str) -> None:
+    with pytest.raises(IllegalTransition, match=message):
+        run(events())
+
+
+def test_a_rejected_event_changes_nothing() -> None:
+    task = run([aeh(T.CREATED), aeh(T.PAYLOAD_FINISH)])
+    before = (task.created, {k: dict(a.points) for k, a in task.attempts.items()})
+    with pytest.raises(IllegalTransition):
+        task.apply(aeh(T.PAYLOAD_START, A2))
+    assert (task.created, {k: dict(a.points) for k, a in task.attempts.items()}) == before
+    assert 2 not in task.attempts
+
+
+def test_asyncflow_events_join_by_label_and_never_raise() -> None:
+    # AsyncFlow's terminal before AEH's created, and twice: stored, first one kept, no error.
+    first = af(T.TERMINAL)
+    task = run([first, af(T.TERMINAL), aeh(T.CREATED), af(T.READY), af(T.SUBMITTED)])
+    assert task.attempts[1].foreign[T.TERMINAL] is first
+    assert set(task.attempts[1].foreign) == {T.TERMINAL, T.READY, T.SUBMITTED}
+    assert task.attempts[1].points == {}
+
+
+def test_event_of_another_task_is_rejected() -> None:
+    other = aeh(T.CREATED, "t-fold-dock2-0-a1")
+    with pytest.raises(ValueError, match="does not belong"):
+        Task(TID).apply(other)
+
+
+def test_attempt_id_must_match_task_id() -> None:
+    with pytest.raises(ValueError, match="does not belong to task"):
+        Task(TID).apply(aeh(T.CREATED, task_id="t-fold-dock1-4"))
+
+
+def test_fold_sorts_by_clock_and_joins_asyncflow() -> None:
+    created = aeh(T.CREATED)
+    start = aeh(T.PAYLOAD_START, source="worker", pid=200)
+    end = terminal(Outcome.COMPLETED)
+    events = [
+        af(T.READY),
+        end,
+        start,
+        created,  # out of file order; fold orders by t_mono
+        af(T.QUEUED, tag=None),  # no label: not ours, skipped
+        af(T.QUEUED, tag="wf-1a2b3c4d"),  # an AsyncFlow workflow name: skipped
+        aeh(ObservationEvent.STAGE_EVENT, task_id=None, attempt_id=None),
+    ]
+    tasks = fold(events)
+    assert list(tasks) == [TID]
+    attempt = tasks[TID].attempts[1]
+    assert tasks[TID].created is created
+    assert list(attempt.points) == [T.PAYLOAD_START, T.TERMINAL]
+    assert list(attempt.foreign) == [T.READY]
+
+
+def test_fold_refuses_events_on_two_clocks() -> None:
+    events = [aeh(T.CREATED), aeh(T.PAYLOAD_START, source="worker", clock_id="node2:boot-b")]
+    with pytest.raises(ValueError, match="one clock"):
+        fold(events)
+
+
+def test_fold_of_nothing_is_empty() -> None:
+    assert fold([]) == {}
