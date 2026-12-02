@@ -129,6 +129,17 @@ def test_a_call_is_named_from_its_data_and_fully_observed(tmp_path: Path) -> Non
     assert "cores" in attempt.aeh_lifecycle[T.PAYLOAD_START].attrs
 
 
+def test_asyncflow_sees_the_worker_name_not_the_python_function_name(tmp_path: Path) -> None:
+    # AsyncFlow reports fn.__name__ as the task's `executable`, which becomes `kind`.
+    run = Run(tmp_path, FakeFlow())
+
+    @run.handle.worker(name="fold_oligomer", key=once)
+    async def task_fold() -> None:
+        return None
+
+    assert [remote.__name__ for remote in run.flow.remotes] == ["fold_oligomer"]
+
+
 def test_once_names_a_worker_called_once_per_run(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow())
 
