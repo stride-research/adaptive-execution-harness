@@ -165,11 +165,16 @@ async def run_payload(
         attempt: The AEH attempt id, e.g. ``t-fold_oligomer-dock1-3-a1``.
         ctx: The run's settings for workers.
 
+    ``payload_finish`` has ``raised``: None if ``fn`` returned, else the exception's type name
+    (``ValueError``, ``CancelledError``, ...).
+
     Returns:
         Whatever ``fn`` returns, unchanged.
 
     Raises:
-        StageError: If ``fn`` raised; its message starts with ``STAGE_ERROR_MARKER``.
+        StageError: If ``fn`` raised an ``Exception``; its message starts with
+            ``STAGE_ERROR_MARKER``.
+        BaseException: A cancellation or exit is re-raised as it is.
     """
     # 1. A fresh process has neither the science code on sys.path nor the run's log file.
     for path in ctx.sys_paths:
@@ -190,6 +195,11 @@ async def run_payload(
         # The payload itself raised: mark it, so the parent can tell it from a worker that died.
         raised = type(exc).__name__
         raise StageError(f"{STAGE_ERROR_MARKER} {raised}: {exc}") from exc
+    except BaseException as exc:
+        # Cancellation, SystemExit, KeyboardInterrupt: the payload did not return, so record it,
+        # but pass it on unchanged. It is not a stage error and must not be wrapped as one.
+        raised = type(exc).__name__
+        raise
     finally:
         # 3. Record what it used, whether it returned or raised.
         user1, sys1, kids1, peak_mb = _usage()
