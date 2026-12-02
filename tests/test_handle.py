@@ -1,0 +1,260 @@
+"""Tests for the Handle and its worker side, on a fake AsyncFlow engine that runs tasks in-process.
+
+Each test writes a run's files (the parent's and the worker's) and checks what
+``rebuild_tasks`` makes of them, the way the analysis will read a real run.
+"""
+
+import asyncio
+import os
+import socket
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from aeh.contract.ids import TaskId
+from aeh.handle.handle import Handle, classify
+from aeh.handle.worker import STAGE_ERROR_MARKER, StageError
+from aeh.observe.events.emitter import Emitter
+from aeh.observe.events.reader import read_events
+from aeh.observe.events.schema import Event, FailureKind, Outcome, TaskEvent
+from aeh.observe.events.sink import JsonlSink
+from aeh.observe.state.rebuild import rebuild_tasks
+from aeh.observe.state.task import Task
+
+T = TaskEvent
+
+
+class DependencyFailureError(Exception):
+    """Stands in for AsyncFlow's, which the Handle recognises by name."""
+
+
+class FakeFlow:
+    """Runs function tasks in-process, like a backend would in a child process.
+
+    ``fail`` makes every call raise it instead of running the payload (a worker that died).
+    ``as_text`` re-raises a payload's exception as plain text, the way DragonExecutionBackendV1
+    hands it back.
+    """
+
+    def __init__(self, fail: BaseException | None = None, as_text: bool = False) -> None:
+        self.fail = fail
+        self.as_text = as_text
+        self.labels: list[str | None] = []
+        self.remotes: list[Callable[..., Any]] = []
+
+    def function_task(self, **_: Any) -> Callable[..., Any]:
+        def decorate(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+            self.remotes.append(fn)
+
+            async def submit(*args: Any, workflow_id: str | None = None, **kwargs: Any) -> Any:
+                self.labels.append(workflow_id)
+                if self.fail is not None:
+                    raise self.fail
+                try:
+                    return await fn(*args, **kwargs)
+                except Exception as exc:
+                    if self.as_text:
+                        raise RuntimeError(str(exc)) from None
+                    raise
+
+            return submit
+
+        return decorate
+
+    def block(self, stage: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+        return stage
+
+
+class Run:
+    """One run's Handle, writing to a temporary events directory."""
+
+    def __init__(self, tmp_path: Path, flow: FakeFlow) -> None:
+        self.events_dir = tmp_path / "events"
+        self.events_dir.mkdir()
+        self.sink = JsonlSink(self.events_dir / f"{socket.gethostname()}-{os.getpid()}.jsonl")
+        self.flow = flow
+        self.handle = Handle(
+            flow,
+            {"seed": 7},
+            tmp_path,
+            emitter=Emitter("41100_r0", self.sink.write),
+            events_dir=self.events_dir,
+        )
+
+    def events(self) -> list[Event]:
+        self.sink.close()
+        out: list[Event] = []
+        for path in sorted(self.events_dir.glob("*.jsonl")):
+            out += read_events(path).events
+        return out
+
+    def tasks(self) -> dict[TaskId, Task]:
+        return rebuild_tasks(self.events())
+
+
+def fold_id(dock_index: int, list_index: int, pre: dict[str, str]) -> tuple[str, int]:
+    return f"dock{dock_index}", list_index
+
+
+def test_a_call_is_named_from_its_data_and_fully_observed(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+
+    @run.handle.worker(name="fold_oligomer", resource="gpu", key=fold_id)
+    async def task_fold(dock_index: int, list_index: int, pre: dict[str, str]) -> str:
+        return f"folded {pre['seq']}"
+
+    async def stage() -> list[str]:
+        return await asyncio.gather(task_fold(1, 3, {"seq": "MKV"}), task_fold(2, 0, {"seq": "GG"}))
+
+    assert asyncio.run(stage()) == ["folded MKV", "folded GG"]
+    assert run.flow.labels == ["t-fold_oligomer-dock1-3-a1", "t-fold_oligomer-dock2-0-a1"]
+
+    tasks = run.tasks()
+    assert set(map(str, tasks)) == {"t-fold_oligomer-dock1-3", "t-fold_oligomer-dock2-0"}
+    attempt = tasks[TaskId.parse("t-fold_oligomer-dock1-3")].attempts[1]
+    assert list(attempt.aeh_lifecycle) == [
+        T.CREATED,
+        T.PAYLOAD_START,
+        T.PAYLOAD_FINISH,
+        T.RESULT_AVAILABLE,
+        T.TERMINAL,
+    ]
+    assert attempt.outcome is Outcome.COMPLETED
+    assert attempt.aeh_lifecycle[T.CREATED].attrs == {"resource": "gpu"}
+    finish = attempt.aeh_lifecycle[T.PAYLOAD_FINISH].attrs
+    assert finish["raised"] is None
+    assert {"cpu_user_s", "cpu_sys_s", "cpu_children_s", "process_peak_rss_mb"} <= set(finish)
+    assert "cores" in attempt.aeh_lifecycle[T.PAYLOAD_START].attrs
+
+
+def test_worker_called_once_needs_no_key(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+
+    @run.handle.worker(name="dock_setup")
+    async def task_dock_setup() -> int:
+        return 3
+
+    assert asyncio.run(task_dock_setup()) == 3
+    assert list(map(str, run.tasks())) == ["t-dock_setup-run-0"]
+
+
+def test_same_key_twice_is_refused(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+
+    @run.handle.worker(name="prescore")
+    async def task_prescore(chunk: list[int]) -> int:
+        return len(chunk)
+
+    async def stage() -> None:
+        await task_prescore([1])
+        await task_prescore([2])
+
+    with pytest.raises(ValueError, match="give the worker a key"):
+        asyncio.run(stage())
+
+
+def test_bad_worker_name_is_refused_at_registration(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+    with pytest.raises(ValidationError):
+        run.handle.worker(name="Fold-Oligomer")
+
+
+def test_payload_error_is_a_stage_error(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+
+    @run.handle.worker(name="score_with_rosetta", key=fold_id)
+    async def task_rosetta(dock_index: int, list_index: int, pre: dict[str, str]) -> None:
+        raise ValueError("bad PDB")
+
+    with pytest.raises(StageError, match="bad PDB"):
+        asyncio.run(task_rosetta(1, 0, {}))
+    (task,) = run.tasks().values()
+    attempt = task.attempts[1]
+    assert attempt.failure_kind is FailureKind.STAGE_ERROR
+    assert attempt.aeh_lifecycle[T.PAYLOAD_FINISH].attrs["raised"] == "ValueError"
+    assert "bad PDB" in str(attempt.aeh_lifecycle[T.TERMINAL].attrs["reason"])
+
+
+def test_payload_error_returned_as_text_is_still_a_stage_error(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow(as_text=True))
+
+    @run.handle.worker(name="design_interface")
+    async def task_design() -> None:
+        raise KeyError("chain B")
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(task_design())
+    (task,) = run.tasks().values()
+    assert task.attempts[1].failure_kind is FailureKind.STAGE_ERROR
+
+
+def test_worker_lost_before_the_payload_is_a_system_failure(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow(fail=RuntimeError("worker lost")))
+
+    @run.handle.worker(name="fold_oligomer", key=fold_id)
+    async def task_fold(dock_index: int, list_index: int, pre: dict[str, str]) -> None:
+        raise AssertionError("never runs")
+
+    with pytest.raises(RuntimeError, match="worker lost"):
+        asyncio.run(task_fold(1, 3, {}))
+    (task,) = run.tasks().values()
+    (attempt,) = task.attempts.values()  # retry is off: one attempt
+    assert attempt.failure_kind is FailureKind.SYSTEM
+    assert list(attempt.aeh_lifecycle) == [T.CREATED, T.TERMINAL]
+
+
+def test_cancelled_call_ends_cancelled(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow(fail=asyncio.CancelledError()))
+
+    @run.handle.worker(name="export_af3_jobs")
+    async def task_export() -> None:
+        return None
+
+    async def stage() -> None:
+        await task_export()
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(stage())
+    (task,) = run.tasks().values()
+    assert task.attempts[1].outcome is Outcome.CANCELLED
+
+
+@pytest.mark.parametrize(
+    ("exc", "kind"),
+    [
+        (DependencyFailureError("dock1 fold failed"), FailureKind.UPSTREAM),
+        (StageError(f"{STAGE_ERROR_MARKER} ValueError: x"), FailureKind.STAGE_ERROR),
+        (
+            RuntimeError(f"Traceback ... {STAGE_ERROR_MARKER} ValueError: x"),
+            FailureKind.STAGE_ERROR,
+        ),
+        (RuntimeError("Process exited with code -9"), FailureKind.SYSTEM),
+    ],
+)
+def test_classify(exc: Exception, kind: FailureKind) -> None:
+    assert classify(exc) is kind
+
+
+def test_the_worker_closure_carries_plain_data_only(tmp_path: Path) -> None:
+    # The function shipped to a Dragon child must not capture the Handle or the engine.
+    run = Run(tmp_path, FakeFlow())
+
+    @run.handle.worker(name="dock_setup")
+    async def task_dock_setup() -> None:
+        return None
+
+    (remote,) = run.flow.remotes
+    captured = [cell.cell_contents for cell in remote.__closure__ or ()]
+    assert not any(isinstance(c, (Handle, FakeFlow, Emitter)) for c in captured)
+
+
+def test_run_registers_the_stage_as_a_block(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+
+    async def stage(handle: Handle, docked: int) -> int:
+        return docked + handle.config["seed"]
+
+    assert asyncio.run(run.handle.run(stage, 3)) == 10

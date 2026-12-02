@@ -4,7 +4,7 @@ import importlib
 
 import pytest
 
-PACKAGES = ["aeh", "aeh.contract", "aeh.observe", "aeh.core", "aeh.adapters.cnio"]
+PACKAGES = ["aeh", "aeh.contract", "aeh.observe", "aeh.handle", "aeh.core", "aeh.adapters.cnio"]
 
 
 @pytest.mark.parametrize("name", PACKAGES)
