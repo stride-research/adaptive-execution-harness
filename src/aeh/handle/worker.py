@@ -106,12 +106,14 @@ def process_emitter(run_id: str, events_dir: Path) -> Emitter:
     return _emitters[slot]
 
 
-def _usage() -> tuple[float, float, float, float]:
+def _usage() -> tuple[float, float, float, float, float]:
     """Read this process's resource usage.
 
     Returns:
-        ``(user CPU s, system CPU s, children's CPU s, peak RSS MB)``. CPU values are running
-        totals; peak RSS is the process's high-water mark, not this payload's.
+        ``(user CPU s, system CPU s, children's CPU s, own peak RSS MB, children's peak RSS MB)``.
+        CPU values are running totals. Each peak is a high-water mark since the process started,
+        so per task only where each task has its own process (V1); the children's peak is the
+        largest single child waited for, not the sum of children.
     """
     me = resource.getrusage(resource.RUSAGE_SELF)
     kids = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -119,7 +121,8 @@ def _usage() -> tuple[float, float, float, float]:
         me.ru_utime,
         me.ru_stime,
         kids.ru_utime + kids.ru_stime,
-        max(me.ru_maxrss, kids.ru_maxrss) * _RSS_TO_MB,
+        me.ru_maxrss * _RSS_TO_MB,
+        kids.ru_maxrss * _RSS_TO_MB,
     )
 
 
@@ -187,7 +190,7 @@ async def run_payload(
 
     # 2. Record what the payload was given, then run it.
     _emit(emitter, TaskEvent.PAYLOAD_START, attempt, _given())
-    user0, sys0, kids0, _ = _usage()
+    user0, sys0, kids0, _, _ = _usage()
     raised: str | None = None
     try:
         return await fn(*args, **kwargs)
@@ -202,7 +205,7 @@ async def run_payload(
         raise
     finally:
         # 3. Record what it used, whether it returned or raised.
-        user1, sys1, kids1, peak_mb = _usage()
+        user1, sys1, kids1, self_peak_mb, kids_peak_mb = _usage()
         _emit(
             emitter,
             TaskEvent.PAYLOAD_FINISH,
@@ -211,7 +214,8 @@ async def run_payload(
                 "cpu_user_s": round(user1 - user0, 3),
                 "cpu_sys_s": round(sys1 - sys0, 3),
                 "cpu_children_s": round(kids1 - kids0, 3),
-                "process_peak_rss_mb": round(peak_mb, 1),
+                "rss_peak_self_mb": round(self_peak_mb, 1),
+                "rss_peak_children_mb": round(kids_peak_mb, 1),
                 "raised": raised,
             },
         )

@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +32,18 @@ def test_a_payload_that_returns_records_no_exception(tmp_path: Path) -> None:
 
     assert asyncio.run(run_payload(fn, (), {}, attempt=ATTEMPT, ctx=ctx(tmp_path))) == "folded"
     assert finish_attrs(tmp_path)["raised"] is None
+
+
+def test_payload_finish_reports_cpu_and_both_memory_peaks(tmp_path: Path) -> None:
+    async def fn() -> None:
+        return None
+
+    asyncio.run(run_payload(fn, (), {}, attempt=ATTEMPT, ctx=ctx(tmp_path)))
+    attrs = finish_attrs(tmp_path)
+    assert {"cpu_user_s", "cpu_sys_s", "cpu_children_s"} <= set(attrs)
+    assert attrs["rss_peak_self_mb"] > 0  # this process has some resident memory
+    assert attrs["rss_peak_children_mb"] >= 0  # 0 when no child has been waited for
+    assert "process_peak_rss_mb" not in attrs  # the old field mixed the two
 
 
 def test_a_payload_that_raises_is_wrapped_as_a_stage_error(tmp_path: Path) -> None:
@@ -63,3 +77,17 @@ def test_an_exit_is_recorded_and_not_wrapped(tmp_path: Path) -> None:
     with pytest.raises(SystemExit):
         asyncio.run(run_payload(fn, (), {}, attempt=ATTEMPT, ctx=ctx(tmp_path)))
     assert finish_attrs(tmp_path)["raised"] == "SystemExit"
+
+
+def test_memory_used_by_a_child_shows_in_the_children_peak(tmp_path: Path) -> None:
+    # What ColabFold or Rosetta look like to the worker: the memory is in a process it starts.
+    async def fn() -> None:
+        subprocess.run(
+            [sys.executable, "-c", "x = bytearray(150_000_000); x[::4096] = b'1' * len(x[::4096])"],
+            check=True,
+        )
+
+    asyncio.run(run_payload(fn, (), {}, attempt=ATTEMPT, ctx=ctx(tmp_path)))
+    attrs = finish_attrs(tmp_path)
+    assert attrs["rss_peak_children_mb"] > 100
+    assert attrs["rss_peak_self_mb"] < attrs["rss_peak_children_mb"]
