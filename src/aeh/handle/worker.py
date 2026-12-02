@@ -18,6 +18,9 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+from pydantic import ConfigDict
+from pydantic.dataclasses import dataclass
+
 from aeh.contract.ids import AttemptId
 from aeh.observe.events.emitter import Emitter
 from aeh.observe.events.schema import AttrValue, Source, TaskEvent
@@ -40,6 +43,23 @@ _emitters: dict[tuple[int, str], Emitter] = {}
 
 class StageError(Exception):
     """The payload itself raised. Never retried."""
+
+
+@dataclass(frozen=True, config=ConfigDict(strict=True))
+class WorkerContext:
+    """What every worker process needs from the parent. Plain strings, so it ships anywhere.
+
+    Attributes:
+        run_id: The run the events belong to.
+        events_dir: Directory of the run's event files.
+        sys_paths: Paths the science code needs on ``sys.path``.
+        log_path: The run's shared log file, if any.
+    """
+
+    run_id: str
+    events_dir: str
+    sys_paths: tuple[str, ...]
+    log_path: str | None
 
 
 def attach_log_file(log_path: str | Path, level: int = logging.INFO) -> None:
@@ -109,16 +129,32 @@ def _given() -> dict[str, AttrValue]:
     return {"cores": cores, "gpus": os.environ.get("CUDA_VISIBLE_DEVICES")}
 
 
+def _emit(emitter: Emitter, etype: TaskEvent, attempt: str, attrs: dict[str, AttrValue]) -> None:
+    """Write one of the worker's events. The Emitter and ``stamp`` fill the other fields.
+
+    Args:
+        emitter: This process's worker emitter.
+        etype: ``payload_start`` or ``payload_finish``.
+        attempt: The attempt id the payload runs for.
+        attrs: Details for this point.
+    """
+    emitter.emit(
+        event_type=etype,
+        source=Source.WORKER,
+        stamp=stamp(),
+        task_id=str(AttemptId.parse(attempt).task),
+        attempt_id=attempt,
+        attrs=attrs,
+    )
+
+
 async def run_payload(
     fn: Callable[..., Awaitable[Any]],
     args: tuple[Any, ...],
     kwargs: dict[str, Any],
     *,
     attempt: str,
-    run_id: str,
-    events_dir: str,
-    sys_paths: tuple[str, ...],
-    log_path: str | None,
+    ctx: WorkerContext,
 ) -> Any:
     """Run one payload in this process, recording its start, finish and resource use.
 
@@ -127,10 +163,7 @@ async def run_payload(
         args: Its positional arguments.
         kwargs: Its keyword arguments.
         attempt: The AEH attempt id, e.g. ``t-fold_oligomer-dock1-3-a1``.
-        run_id: The run the events belong to.
-        events_dir: Directory of the run's event files.
-        sys_paths: Paths the science code needs on ``sys.path``.
-        log_path: The run's shared log file, if any.
+        ctx: The run's settings for workers.
 
     Returns:
         Whatever ``fn`` returns, unchanged.
@@ -138,37 +171,32 @@ async def run_payload(
     Raises:
         StageError: If ``fn`` raised; its message starts with ``STAGE_ERROR_MARKER``.
     """
-    for path in sys_paths:
+    # 1. A fresh process has neither the science code on sys.path nor the run's log file.
+    for path in ctx.sys_paths:
         if path not in sys.path:
             sys.path.insert(0, path)
-    if log_path:
-        attach_log_file(log_path)
+    if ctx.log_path:
+        attach_log_file(ctx.log_path)
 
-    emitter = process_emitter(run_id, Path(events_dir))
-    task_id = str(AttemptId.parse(attempt).task)
+    emitter = process_emitter(ctx.run_id, Path(ctx.events_dir))
 
-    def emit(etype: TaskEvent, attrs: dict[str, AttrValue]) -> None:
-        emitter.emit(
-            event_type=etype,
-            source=Source.WORKER,
-            stamp=stamp(),
-            task_id=task_id,
-            attempt_id=attempt,
-            attrs=attrs,
-        )
-
-    emit(TaskEvent.PAYLOAD_START, _given())
+    # 2. Record what the payload was given, then run it.
+    _emit(emitter, TaskEvent.PAYLOAD_START, attempt, _given())
     user0, sys0, kids0, _ = _usage()
     raised: str | None = None
     try:
         return await fn(*args, **kwargs)
     except Exception as exc:
+        # The payload itself raised: mark it, so the parent can tell it from a worker that died.
         raised = type(exc).__name__
         raise StageError(f"{STAGE_ERROR_MARKER} {raised}: {exc}") from exc
     finally:
+        # 3. Record what it used, whether it returned or raised.
         user1, sys1, kids1, peak_mb = _usage()
-        emit(
+        _emit(
+            emitter,
             TaskEvent.PAYLOAD_FINISH,
+            attempt,
             {
                 "cpu_user_s": round(user1 - user0, 3),
                 "cpu_sys_s": round(sys1 - sys0, 3),
