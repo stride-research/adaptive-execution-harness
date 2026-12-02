@@ -128,8 +128,9 @@ def test_aeh_failed_terminal_needs_failure_kind() -> None:
         make(event_type=TaskEvent.TERMINAL, attrs=failed)
     with pytest.raises(ValidationError, match="failure_kind"):
         make(event_type=TaskEvent.TERMINAL, attrs={**failed, "failure_kind": "oom"})
-    ok = make(event_type=TaskEvent.TERMINAL, attrs={**failed, "failure_kind": "stage_error"})
-    assert ok.attrs["failure_kind"] == "stage_error"
+    for kind in ("system", "stage_error", "upstream"):
+        ok = make(event_type=TaskEvent.TERMINAL, attrs={**failed, "failure_kind": kind})
+        assert ok.attrs["failure_kind"] == kind
     # AsyncFlow cannot say why, so its failed terminal needs none
     make(event_type=TaskEvent.TERMINAL, source=Source.ASYNCFLOW, attempt_id=None, attrs=failed)
 

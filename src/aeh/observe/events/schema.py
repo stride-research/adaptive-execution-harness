@@ -108,11 +108,12 @@ class FailureKind(StrEnum):
     """Why an attempt failed: ``attrs["failure_kind"]`` on a failed terminal AEH writes.
 
     It decides retrying: AEH retries a system failure once, as a new attempt with the same seed,
-    and never retries a stage error. ``attrs["reason"]`` may add free text.
+    and never retries the others. ``attrs["reason"]`` may add free text.
     """
 
     SYSTEM = "system"  # the worker died or was killed before the payload reported an outcome
     STAGE_ERROR = "stage_error"  # the science function itself raised
+    UPSTREAM = "upstream"  # a dependency failed, so this attempt never ran
 
 
 class Source(StrEnum):

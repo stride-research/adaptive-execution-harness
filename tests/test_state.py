@@ -93,6 +93,18 @@ def test_retry_after_a_system_failure_applies() -> None:
     assert T.PAYLOAD_FINISH not in task.attempts[1].aeh_lifecycle  # skipped points are allowed
 
 
+def test_upstream_failure_ends_the_task_without_running() -> None:
+    task = run(
+        [
+            aeh(T.CREATED),
+            terminal(Outcome.FAILED, kind=FailureKind.UPSTREAM),
+        ]
+    )
+    (only,) = task.attempts.values()
+    assert only.failure_kind is FailureKind.UPSTREAM
+    assert T.PAYLOAD_START not in only.aeh_lifecycle
+
+
 def test_attempt_without_terminal_has_no_outcome() -> None:
     task = run([aeh(T.CREATED), aeh(T.PAYLOAD_START)])
     assert task.attempts[1].outcome is None
@@ -132,6 +144,14 @@ def test_attempt_without_terminal_has_no_outcome() -> None:
                 aeh(T.PAYLOAD_START, A2),
             ],
             "without a system failure of attempt 1",  # a stage error is never retried
+        ),
+        (
+            lambda: [
+                aeh(T.CREATED),
+                terminal(Outcome.FAILED, kind=FailureKind.UPSTREAM),
+                aeh(T.PAYLOAD_START, A2),
+            ],
+            "without a system failure of attempt 1",  # its dependency failed; it never ran
         ),
         (
             lambda: [aeh(T.CREATED), af(T.TERMINAL), aeh(T.PAYLOAD_START, A2)],
