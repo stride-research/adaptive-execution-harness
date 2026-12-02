@@ -19,7 +19,7 @@ from aeh.handle.handle import Handle, classify, once
 from aeh.handle.worker import STAGE_ERROR_MARKER, StageError
 from aeh.observe.events.emitter import Emitter
 from aeh.observe.events.reader import read_events
-from aeh.observe.events.schema import Event, FailureKind, Outcome, TaskEvent
+from aeh.observe.events.schema import Event, FailureKind, ObservationEvent, Outcome, TaskEvent
 from aeh.observe.events.sink import JsonlSink
 from aeh.observe.state.rebuild import rebuild_tasks
 from aeh.observe.state.task import Task
@@ -274,3 +274,73 @@ def test_run_registers_the_stage_as_a_block(tmp_path: Path) -> None:
         return docked + handle.config["seed"]
 
     assert asyncio.run(run.handle.run(stage, 3)) == 10
+
+
+def stage_events(events: list[Event]) -> list[tuple[str, str, str | None]]:
+    return [
+        (str(e.attrs["stage"]), str(e.attrs["phase"]), e.attrs.get("outcome"))  # type: ignore[misc]
+        for e in events
+        if e.event_type is ObservationEvent.STAGE_EVENT
+    ]
+
+
+def test_a_stage_is_bracketed_by_stage_events(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+
+    async def rosetta(handle: Handle) -> str:
+        return "scored"
+
+    assert asyncio.run(run.handle.run(rosetta)) == "scored"
+    assert stage_events(run.events()) == [
+        ("rosetta", "start", None),
+        ("rosetta", "end", "completed"),
+    ]
+
+
+def test_a_failing_stage_still_writes_its_end(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+
+    async def fold(handle: Handle) -> None:
+        raise ValueError("boom")
+
+    with pytest.raises(ValueError, match="boom"):
+        asyncio.run(run.handle.run(fold))
+    assert stage_events(run.events()) == [("fold", "start", None), ("fold", "end", "failed")]
+
+
+def test_a_cancelled_stage_ends_cancelled(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+
+    async def design(handle: Handle) -> None:
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(run.handle.run(design))
+    assert stage_events(run.events())[-1] == ("design", "end", "cancelled")
+
+
+def test_stage_events_do_not_become_tasks(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+
+    async def dock(handle: Handle) -> int:
+        return 1
+
+    asyncio.run(run.handle.run(dock))
+    assert run.tasks() == {}
+
+
+def test_the_observed_stage_keeps_its_name(tmp_path: Path) -> None:
+    seen: list[str] = []
+
+    class SpyFlow(FakeFlow):
+        def block(self, stage: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+            seen.append(stage.__name__)
+            return stage
+
+    run = Run(tmp_path, SpyFlow())
+
+    async def select(handle: Handle) -> None:
+        return None
+
+    asyncio.run(run.handle.run(select))
+    assert seen == ["select"]

@@ -67,7 +67,7 @@ class TaskEvent(StrEnum):
 class ObservationEvent(StrEnum):
     """Measurements and records that are not task lifecycle points."""
 
-    STAGE_EVENT = "stage_event"  # DR     stage-defined (name and details in attrs)
+    STAGE_EVENT = "stage_event"  # HD DR  stage boundary or stage-defined event (details in attrs)
     RESOURCE_SAMPLE = "resource_sample"  # AF     periodic node or GPU utilization reading
     SOURCE_EVENT = "source_event"  # AF     a source's event with no mapping yet, kept raw
 

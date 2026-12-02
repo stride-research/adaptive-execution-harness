@@ -12,6 +12,9 @@ One Handle per run, passed to every stage. It does two things:
         child:  write payload_start; run task_fold(1, 3, pre); write payload_finish
         parent: write terminal; return the result
 
+``handle.run`` also writes ``stage_event`` (``phase`` start and end, ``outcome`` on end) around
+each stage, the stage's own wall time including work it does in the parent.
+
 The child side is ``aeh.handle.worker``. Retry is off: a system failure is recorded and the task
 ends. Telling a system failure from a stage error depends on the backend (open question #29) and
 lives in ``classify`` alone.
@@ -34,7 +37,14 @@ from typing import Any
 from aeh.contract.ids import AttemptId, TaskId
 from aeh.handle.worker import STAGE_ERROR_MARKER, StageError, WorkerContext, run_payload
 from aeh.observe.events.emitter import Emitter
-from aeh.observe.events.schema import AttrValue, FailureKind, Outcome, Source, TaskEvent
+from aeh.observe.events.schema import (
+    AttrValue,
+    FailureKind,
+    ObservationEvent,
+    Outcome,
+    Source,
+    TaskEvent,
+)
 from aeh.observe.timing.clock import stamp
 
 AsyncFn = Callable[..., Awaitable[Any]]
@@ -157,8 +167,54 @@ class Handle:
         Returns:
             The block's future.
         """
-        registered = self._flow.block(stage)  # a version of the stage the engine tracks
+        registered = self._flow.block(self._observed(stage))  # the version the engine tracks
         return registered(self, *deps)  # every stage takes the Handle first, then its inputs
+
+    def _observed(self, stage: AsyncFn) -> AsyncFn:
+        """Wrap a stage to write ``stage_event`` at its start and end.
+
+        A stage does work of its own in the parent (building inputs, collecting results) that no
+        worker task covers, so its wall time is not the sum of its tasks. Stages run in the
+        parent, so this wrapper may hold ``self``; only worker functions are shipped elsewhere.
+
+        Args:
+            stage: ``async def stage(handle, *dependencies)``.
+
+        Returns:
+            The same stage, recorded. It keeps the stage's name and signature.
+        """
+
+        @functools.wraps(stage)
+        async def observed(handle: Handle, *deps: Any) -> Any:
+            self._emit_stage(stage.__name__, "start", {})
+            outcome = Outcome.FAILED
+            try:
+                result = await stage(handle, *deps)
+                outcome = Outcome.COMPLETED
+                return result
+            except asyncio.CancelledError:
+                outcome = Outcome.CANCELLED
+                raise
+            finally:
+                self._emit_stage(stage.__name__, "end", {"outcome": outcome.value})
+
+        return observed
+
+    def _emit_stage(self, stage: str, phase: str, attrs: dict[str, AttrValue]) -> None:
+        """Write one stage boundary. Stages are not tasks, so no task or attempt id.
+
+        Args:
+            stage: The stage function's name, e.g. ``rosetta``.
+            phase: ``start`` or ``end``.
+            attrs: Extra details; ``outcome`` on ``end``.
+        """
+        self._emitter.emit(
+            event_type=ObservationEvent.STAGE_EVENT,
+            source=Source.HANDLE,
+            stamp=stamp(),
+            kind=stage,
+            attrs={"stage": stage, "phase": phase, **attrs},
+        )
 
     def worker(  # layer 1: receives the settings
         self,
