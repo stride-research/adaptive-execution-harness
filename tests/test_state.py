@@ -1,4 +1,4 @@
-"""Tests for Task.apply and fold: legal lifecycles, illegal transitions, AsyncFlow joining."""
+"""Tests for Task.apply and rebuild_tasks: legal and illegal lifecycles, AsyncFlow joining."""
 
 from datetime import UTC, datetime
 from itertools import count
@@ -8,7 +8,7 @@ import pytest
 
 from aeh.contract.ids import TaskId
 from aeh.observe.events.schema import Event, ObservationEvent, Outcome, TaskEvent
-from aeh.observe.state.fold import fold
+from aeh.observe.state.rebuild import rebuild_tasks
 from aeh.observe.state.task import IllegalTransition, Task
 
 T = TaskEvent
@@ -68,7 +68,7 @@ def run(events: list[Event]) -> Task:
     return task
 
 
-def test_retry_after_a_system_failure_folds() -> None:
+def test_retry_after_a_system_failure_applies() -> None:
     task = run(
         [
             aeh(T.CREATED),
@@ -96,7 +96,7 @@ def test_attempt_without_terminal_has_no_outcome() -> None:
     [
         (lambda: [aeh(T.PAYLOAD_START)], "before created"),
         (lambda: [aeh(T.CREATED), aeh(T.CREATED)], "created twice"),
-        (lambda: [aeh(T.CREATED, A2)], "expected attempt 1"),
+        (lambda: [aeh(T.CREATED, A2)], "only attempt 1 has it"),
         (
             lambda: [aeh(T.CREATED), aeh(T.PAYLOAD_START), aeh(T.PAYLOAD_START)],
             "payload_start twice",
@@ -162,7 +162,7 @@ def test_asyncflow_events_join_by_label_and_never_raise() -> None:
     task = run([first, af(T.TERMINAL), aeh(T.CREATED), af(T.READY), af(T.SUBMITTED)])
     assert task.attempts[1].foreign[T.TERMINAL] is first
     assert set(task.attempts[1].foreign) == {T.TERMINAL, T.READY, T.SUBMITTED}
-    assert task.attempts[1].points == {}
+    assert list(task.attempts[1].points) == [T.CREATED]
 
 
 def test_event_of_another_task_is_rejected() -> None:
@@ -176,7 +176,7 @@ def test_attempt_id_must_match_task_id() -> None:
         Task(TID).apply(aeh(T.CREATED, task_id="t-fold-dock1-4"))
 
 
-def test_fold_sorts_by_clock_and_joins_asyncflow() -> None:
+def test_rebuild_sorts_by_clock_and_joins_asyncflow() -> None:
     created = aeh(T.CREATED)
     start = aeh(T.PAYLOAD_START, source="worker", pid=200)
     end = terminal(Outcome.COMPLETED)
@@ -184,24 +184,29 @@ def test_fold_sorts_by_clock_and_joins_asyncflow() -> None:
         af(T.READY),
         end,
         start,
-        created,  # out of file order; fold orders by t_mono
+        created,  # out of file order; rebuild_tasks orders by t_mono
         af(T.QUEUED, tag=None),  # no label: not ours, skipped
         af(T.QUEUED, tag="wf-1a2b3c4d"),  # an AsyncFlow workflow name: skipped
         aeh(ObservationEvent.STAGE_EVENT, task_id=None, attempt_id=None),
     ]
-    tasks = fold(events)
+    tasks = rebuild_tasks(events)
     assert list(tasks) == [TID]
     attempt = tasks[TID].attempts[1]
     assert tasks[TID].created is created
-    assert list(attempt.points) == [T.PAYLOAD_START, T.TERMINAL]
+    assert list(attempt.points) == [T.CREATED, T.PAYLOAD_START, T.TERMINAL]
     assert list(attempt.foreign) == [T.READY]
 
 
-def test_fold_refuses_events_on_two_clocks() -> None:
+def test_rebuild_refuses_events_on_two_clocks() -> None:
     events = [aeh(T.CREATED), aeh(T.PAYLOAD_START, source="worker", clock_id="node2:boot-b")]
-    with pytest.raises(ValueError, match="one clock"):
-        fold(events)
+    with pytest.raises(ValueError, match="span 2 clocks"):
+        rebuild_tasks(events)
 
 
-def test_fold_of_nothing_is_empty() -> None:
-    assert fold([]) == {}
+def test_rebuild_of_nothing_is_empty() -> None:
+    assert rebuild_tasks([]) == {}
+
+
+def test_rebuild_refuses_aeh_events_without_a_clock() -> None:
+    with pytest.raises(ValueError, match="no monotonic clock"):
+        rebuild_tasks([aeh(T.CREATED, clock_id=None, t_mono=None)])

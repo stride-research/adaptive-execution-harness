@@ -1,7 +1,7 @@
 """Bridge from AsyncFlow's telemetry stream to AEH events.
 
-A supplement to AEH's own writers (the Handle, AEH's RHAPSODY callback, worker instrumentation),
-which stamp monotonic clocks. In S and A, AsyncFlow is the only source for ready, queued and
+A supplement to AEH's own writers (the Handle and worker instrumentation), which stamp monotonic
+clocks. In S and A, AsyncFlow is the only source for ready, queued and
 submitted; it carries wall-clock time only. Duck-typed on the event attributes, so nothing
 here imports AsyncFlow or RHAPSODY. Every source field survives, under the ``af.`` key prefix,
 and an event type with no mapping is kept as ``source_event`` rather than dropped.

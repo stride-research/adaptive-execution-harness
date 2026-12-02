@@ -1,4 +1,4 @@
-"""Property tests for Task.apply: random legal lifecycles fold, any corruption raises.
+"""Property tests for Task.apply: random legal lifecycles apply cleanly, any corruption raises.
 
 A legal lifecycle is generated as a list of (point, attempt, outcome) steps and turned into
 events with rising monotonic times. AsyncFlow events are added per attempt without duplicates.
@@ -12,7 +12,7 @@ from hypothesis import strategies as st
 
 from aeh.contract.ids import TaskId
 from aeh.observe.events.schema import Event, Outcome, TaskEvent
-from aeh.observe.state.fold import fold
+from aeh.observe.state.rebuild import rebuild_tasks
 from aeh.observe.state.task import AEH_ORDER, IllegalTransition, Task
 
 T = TaskEvent
@@ -71,7 +71,7 @@ def lifecycles(draw: st.DrawFn) -> list[Step]:
     n_attempts = draw(st.integers(1, 2))
     steps: list[Step] = [(T.CREATED, 1, None)]
     for k in range(1, n_attempts + 1):
-        steps += [(p, k, None) for p in AEH_ORDER[:-1] if draw(st.booleans())]
+        steps += [(p, k, None) for p in AEH_ORDER[1:-1] if draw(st.booleans())]
         last = k == n_attempts
         if last and not draw(st.booleans()):
             break  # still running, or killed without a terminal
@@ -107,7 +107,7 @@ def run(events: list[Event]) -> Task:
 
 
 @given(lifecycles())
-def test_legal_lifecycles_fold_and_keep_invariants(steps: list[Step]) -> None:
+def test_legal_lifecycles_apply_and_keep_invariants(steps: list[Step]) -> None:
     task = run(to_events(steps))
     assert task.created is not None
     begun = [a for a in task.attempts.values() if a.points]
@@ -122,27 +122,30 @@ def test_legal_lifecycles_fold_and_keep_invariants(steps: list[Step]) -> None:
         assert task.attempts[1].outcome is Outcome.FAILED
 
 
-@given(lifecycles(), st.data())
-def test_any_corruption_raises_illegal_transition(steps: list[Step], data: st.DataObject) -> None:
-    choices = ["duplicate"] + (["swap", "drop_created"] if len(steps) > 1 else [])
-    mutation = data.draw(st.sampled_from(choices))
-    bad = list(steps)
-    if mutation == "duplicate":
-        i = data.draw(st.integers(0, len(bad) - 1))
-        bad.insert(i + 1, bad[i])
-    elif mutation == "swap":
-        i = data.draw(st.integers(0, len(bad) - 2))
-        # Neighbours half the time: most boundary bugs sit between two adjacent steps.
-        adjacent = data.draw(st.booleans())
-        j = i + 1 if adjacent else data.draw(st.integers(i + 1, len(bad) - 1))
-        bad[i], bad[j] = bad[j], bad[i]
-    else:
-        bad = bad[1:]
-    try:
-        run(to_events(bad))
-    except IllegalTransition:
-        return
-    raise AssertionError(f"{mutation} was accepted: {[(p.value, k) for p, k, _ in bad]}")
+def corruptions(steps: list[Step]) -> list[tuple[str, list[Step]]]:
+    """Every duplicate, every swap of two steps, and the lifecycle without its ``created``."""
+    out: list[tuple[str, list[Step]]] = []
+    for i in range(len(steps)):
+        out.append((f"duplicate {i}", steps[: i + 1] + [steps[i]] + steps[i + 1 :]))
+    for i in range(len(steps)):
+        for j in range(i + 1, len(steps)):
+            bad = list(steps)
+            bad[i], bad[j] = bad[j], bad[i]
+            out.append((f"swap {i} {j}", bad))
+    if len(steps) > 1:
+        out.append(("drop created", steps[1:]))
+    return out
+
+
+@given(lifecycles())
+def test_every_corruption_raises_illegal_transition(steps: list[Step]) -> None:
+    # Each legal step is strictly after the one before it, so any of these breaks a rule.
+    for mutation, bad in corruptions(steps):
+        try:
+            run(to_events(bad))
+        except IllegalTransition:
+            continue
+        raise AssertionError(f"{mutation} was accepted: {[(p.value, k) for p, k, _ in bad]}")
 
 
 @given(with_asyncflow(), st.randoms(use_true_random=False))
@@ -157,4 +160,4 @@ def test_live_and_offline_give_the_same_task(
     # offline: the whole bundle in any file order
     bundle = aeh + foreign
     rnd.shuffle(bundle)
-    assert fold(bundle) == {TID: run(live)}
+    assert rebuild_tasks(bundle) == {TID: run(live)}
