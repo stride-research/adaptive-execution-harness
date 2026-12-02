@@ -54,15 +54,15 @@ Key = Callable[..., tuple[str, int]]
 
 
 def once(*args: Any, **kwargs: Any) -> tuple[str, int]:
-    """Key for a worker that is called once per run: its task is ``t-<name>-run-0``.
+    """Key for a worker that is called once per run: its task is ``t-<name>-all-0``.
 
     Passing it says so on purpose. If the worker is then called a second time, the run stops with
     a duplicate-task error instead of mislabelling the call.
 
     Returns:
-        ``("run", 0)``.
+        ``("all", 0)``: scope ``all`` is the whole run, index 0 its only call.
     """
-    return ("run", 0)
+    return ("all", 0)
 
 
 # How much of a failure's message a terminal keeps.
@@ -256,7 +256,7 @@ class Handle:
         Raises:
             pydantic.ValidationError: If ``name`` is not a valid stage name.
         """
-        TaskId.build(name, "run", 0)  # reject a bad name now, not at the first call
+        TaskId.build(name, "all", 0)  # reject a bad name now, not at the first call
 
         def decorate(fn: AsyncFn) -> AsyncFn:  # layer 2: receives the function
             # a) Build the function the Dragon child will run: fn, plus the child-side recording

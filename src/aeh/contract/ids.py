@@ -26,7 +26,8 @@ class TaskId:
 
     Attributes:
         stage: Pipeline stage, lowercase letters, digits and underscores.
-        scope: Candidate, ``run`` or e.g. ``dock1``, same charset as ``stage``.
+        scope: The candidate (e.g. ``dock1``), or ``all`` for a task about the whole run; same
+            charset as ``stage``.
         n: Index taken from the data (sequence or chunk position), never completion order.
     """
 
