@@ -122,6 +122,18 @@ def test_outcome_is_required_and_checked(etype: EventType) -> None:
         make(event_type=etype, attrs={"outcome": "canceled"})
 
 
+def test_aeh_failed_terminal_needs_failure_kind() -> None:
+    failed = {"outcome": "failed"}
+    with pytest.raises(ValidationError, match="failure_kind"):
+        make(event_type=TaskEvent.TERMINAL, attrs=failed)
+    with pytest.raises(ValidationError, match="failure_kind"):
+        make(event_type=TaskEvent.TERMINAL, attrs={**failed, "failure_kind": "oom"})
+    ok = make(event_type=TaskEvent.TERMINAL, attrs={**failed, "failure_kind": "stage_error"})
+    assert ok.attrs["failure_kind"] == "stage_error"
+    # AsyncFlow cannot say why, so its failed terminal needs none
+    make(event_type=TaskEvent.TERMINAL, source=Source.ASYNCFLOW, attempt_id=None, attrs=failed)
+
+
 def test_rejects_wrong_schema_version_and_negative_fields() -> None:
     with pytest.raises(ValidationError):
         make(schema_version=2)

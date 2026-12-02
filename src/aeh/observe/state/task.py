@@ -18,7 +18,7 @@ from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
 from aeh.contract.ids import AttemptId, TaskId
-from aeh.observe.events.schema import Event, Outcome, Source, TaskEvent
+from aeh.observe.events.schema import Event, FailureKind, Outcome, Source, TaskEvent
 
 _STRICT = ConfigDict(strict=True)
 
@@ -34,10 +34,6 @@ AEH_ORDER: tuple[TaskEvent, ...] = (
     TaskEvent.RESULT_AVAILABLE,
     TaskEvent.TERMINAL,
 )
-
-# Everything AEH may write on an attempt: the ordered points plus ``attempt_failed``, a note
-# written after a failed terminal (so it has no place in the order).
-AEH_POINTS: frozenset[TaskEvent] = frozenset({*AEH_ORDER, TaskEvent.ATTEMPT_FAILED})
 
 
 class IllegalTransition(Exception):
@@ -94,6 +90,16 @@ class Attempt:
         value = terminal.attrs["outcome"]
         assert isinstance(value, str)  # the schema checks it is an Outcome value
         return Outcome(value)
+
+    @property
+    def failure_kind(self) -> FailureKind | None:
+        """Why the attempt failed, by AEH's terminal; None unless it failed."""
+        terminal = self.aeh_lifecycle.get(TaskEvent.TERMINAL)
+        if terminal is None or self.outcome is not Outcome.FAILED:
+            return None
+        value = terminal.attrs["failure_kind"]
+        assert isinstance(value, str)  # the schema requires it on a failed AEH terminal
+        return FailureKind(value)
 
 
 @dataclass(slots=True, config=_STRICT)
@@ -160,13 +166,12 @@ class Task:
         """
         attempt = self.attempts.get(k)
         recorded = attempt.aeh_lifecycle if attempt is not None else {}
-        outcome = attempt.outcome if attempt is not None else None
         prev = self.attempts.get(k - 1)
         is_first = not recorded  # this event would be the attempt's first AEH point
         name = f"{self.id}-a{k}"
 
         # 1. Only AEH's own points. ready, queued, submitted and backend_started are AsyncFlow's.
-        if etype not in AEH_POINTS:
+        if etype not in AEH_ORDER:
             raise IllegalTransition(f"{name}: {etype.value} is not a point AEH writes")
 
         # 2. AEH retries once, so there are at most two attempts.
@@ -183,20 +188,14 @@ class Task:
         if k == 1 and is_first and etype is not TaskEvent.CREATED:
             raise IllegalTransition(f"{name}: {etype.value} before created")
 
-        # 5. A retry opens only after the previous attempt ended failed.
-        if k > 1 and is_first and (prev is None or prev.outcome is not Outcome.FAILED):
-            raise IllegalTransition(f"{name}: opened before attempt {k - 1} failed")
+        # 5. A retry opens only after AEH recorded a system failure of the previous attempt. A stage
+        #    error is never retried, and AsyncFlow's terminal does not count: it cannot say why.
+        if k > 1 and is_first and (prev is None or prev.failure_kind is not FailureKind.SYSTEM):
+            raise IllegalTransition(
+                f"{name}: opened without a system failure of attempt {k - 1} recorded by AEH"
+            )
 
-        # 6. attempt_failed is a note on a failed terminal, written before the retry begins.
-        if etype is TaskEvent.ATTEMPT_FAILED:
-            if outcome is not Outcome.FAILED:
-                raise IllegalTransition(f"{name}: attempt_failed without a failed terminal")
-            retry = self.attempts.get(k + 1)
-            if retry is not None and retry.aeh_lifecycle:
-                raise IllegalTransition(f"{name}: attempt_failed after the retry began")
-            return
-
-        # 7. Forward only: not after a point that comes later in AEH_ORDER. Skipping is fine.
+        # 6. Forward only: not after a point that comes later in AEH_ORDER. Skipping is fine.
         #    terminal is last in AEH_ORDER, so this also means nothing after the terminal.
         later = AEH_ORDER[AEH_ORDER.index(etype) + 1 :]
         already = [p for p in later if p in recorded]

@@ -58,8 +58,7 @@ class TaskEvent(StrEnum):
     PAYLOAD_START = "payload_start"  # WK     science function begins
     PAYLOAD_FINISH = "payload_finish"  # WK     science function ends
     RESULT_AVAILABLE = "result_available"  # HD CO  the parent can use the validated result
-    TERMINAL = "terminal"  # AF     the runtime reports how the attempt ended; attrs["outcome"]
-    ATTEMPT_FAILED = "attempt_failed"  # HD CO  extra to a failed terminal: failure_kind, reason
+    TERMINAL = "terminal"  # AF HD  how the attempt ended: attrs["outcome"]; AEH adds failure_kind
 
 
 # ---------------------------------------------------------------------------------------------
@@ -103,6 +102,17 @@ class Outcome(StrEnum):
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
+
+
+class FailureKind(StrEnum):
+    """Why an attempt failed: ``attrs["failure_kind"]`` on a failed terminal AEH writes.
+
+    It decides retrying: AEH retries a system failure once, as a new attempt with the same seed,
+    and never retries a stage error. ``attrs["reason"]`` may add free text.
+    """
+
+    SYSTEM = "system"  # the worker died or was killed before the payload reported an outcome
+    STAGE_ERROR = "stage_error"  # the science function itself raised
 
 
 class Source(StrEnum):
@@ -191,6 +201,17 @@ class Event:
         if self.event_type in _OUTCOME_EVENTS and self.attrs.get("outcome") not in set(Outcome):
             raise ValueError(
                 f"{self.event_type.value} needs attrs['outcome'] in {[o.value for o in Outcome]}"
+            )
+        # AsyncFlow cannot tell a killed worker from a raising payload, so only AEH must say why.
+        aeh_failure = (
+            aeh_task_event
+            and self.event_type is TaskEvent.TERMINAL
+            and self.attrs["outcome"] == Outcome.FAILED
+        )
+        if aeh_failure and self.attrs.get("failure_kind") not in set(FailureKind):
+            raise ValueError(
+                f"a failed terminal from {self.source} needs attrs['failure_kind'] in "
+                f"{[k.value for k in FailureKind]}"
             )
         return self
 

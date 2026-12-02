@@ -64,10 +64,13 @@ def test_mapping(name: str, etype: EventType, outcome: Outcome | None) -> None:
     assert event.source == "asyncflow"
 
 
-def test_bridge_never_emits_attempt_failed() -> None:
+def test_asyncflow_failure_needs_no_failure_kind() -> None:
+    # AsyncFlow cannot tell a killed worker from a raising payload; only AEH must say why.
     bridge, out = collect()
     bridge.on_event(FakeEvent("TaskFailed"))
-    assert [e.event_type for e in out] == [TaskEvent.TERMINAL]
+    (event,) = out
+    assert event.attrs["outcome"] == "failed"
+    assert "failure_kind" not in event.attrs
 
 
 def test_unmapped_type_is_kept_as_source_event() -> None:

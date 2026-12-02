@@ -1,6 +1,6 @@
 """Property tests for Task.apply: random legal lifecycles apply cleanly, any corruption raises.
 
-A legal lifecycle is generated as a list of (point, attempt, outcome) steps and turned into
+A legal lifecycle is generated as a list of (point, attempt, terminal attrs) steps and turned into
 events with rising monotonic times. AsyncFlow events are added per attempt without duplicates.
 """
 
@@ -11,7 +11,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aeh.contract.ids import TaskId
-from aeh.observe.events.schema import Event, Outcome, Source, TaskEvent
+from aeh.observe.events.schema import Event, FailureKind, Outcome, Source, TaskEvent
 from aeh.observe.state.rebuild import rebuild_tasks
 from aeh.observe.state.task import AEH_ORDER, IllegalTransition, Task
 
@@ -19,11 +19,11 @@ T = TaskEvent
 TID = TaskId.parse("t-fold-dock1-3")
 AF_POINTS = [T.CREATED, T.READY, T.QUEUED, T.SUBMITTED, T.BACKEND_STARTED, T.TERMINAL]
 
-Step = tuple[TaskEvent, int, Outcome | None]
+Step = tuple[TaskEvent, int, tuple[tuple[str, str], ...]]
 
 
 def make(step: Step, n: int) -> Event:
-    etype, k, outcome = step
+    etype, k, attrs = step
     return Event(
         event_id=f"e{n}",
         event_type=etype,
@@ -39,7 +39,7 @@ def make(step: Step, n: int) -> Event:
         t_received=None,
         task_id=str(TID),
         attempt_id=f"{TID}-a{k}",
-        attrs={} if outcome is None else {"outcome": outcome.value},
+        attrs=dict(attrs),
     )
 
 
@@ -68,16 +68,19 @@ def make_af(etype: TaskEvent, k: int, n: int) -> Event:
 def lifecycles(draw: st.DrawFn) -> list[Step]:
     """A legal sequence of AEH points for one task: one attempt, or a failure and a retry."""
     n_attempts = draw(st.integers(1, 2))
-    steps: list[Step] = [(T.CREATED, 1, None)]
+    steps: list[Step] = [(T.CREATED, 1, ())]
     for k in range(1, n_attempts + 1):
-        steps += [(p, k, None) for p in AEH_ORDER[1:-1] if draw(st.booleans())]
+        steps += [(p, k, ()) for p in AEH_ORDER[1:-1] if draw(st.booleans())]
         last = k == n_attempts
         if last and not draw(st.booleans()):
             break  # still running, or killed without a terminal
-        outcome = Outcome.FAILED if not last else draw(st.sampled_from(Outcome))
-        steps.append((T.TERMINAL, k, outcome))
-        if outcome is Outcome.FAILED and draw(st.booleans()):
-            steps.append((T.ATTEMPT_FAILED, k, None))
+        # Only a system failure is retried, so every attempt before the last ended in one.
+        outcome = draw(st.sampled_from(Outcome)) if last else Outcome.FAILED
+        kind = draw(st.sampled_from(FailureKind)) if last else FailureKind.SYSTEM
+        attrs = (("outcome", outcome.value),)
+        if outcome is Outcome.FAILED:
+            attrs += (("failure_kind", kind.value),)
+        steps.append((T.TERMINAL, k, attrs))
     return steps
 
 
@@ -112,13 +115,12 @@ def test_legal_lifecycles_apply_and_keep_invariants(steps: list[Step]) -> None:
     begun = [a for a in task.attempts.values() if a.aeh_lifecycle]
     assert len(begun) <= 2
     for a in begun:
-        lifecycle = [p for p in a.aeh_lifecycle if p is not T.ATTEMPT_FAILED]
+        lifecycle = list(a.aeh_lifecycle)
         assert lifecycle == sorted(lifecycle, key=AEH_ORDER.index)
         assert (T.TERMINAL in a.aeh_lifecycle) == (a.outcome is not None)
-        if T.ATTEMPT_FAILED in a.aeh_lifecycle:
-            assert a.outcome is Outcome.FAILED
+        assert (a.failure_kind is not None) == (a.outcome is Outcome.FAILED)
     if 2 in task.attempts:
-        assert task.attempts[1].outcome is Outcome.FAILED
+        assert task.attempts[1].failure_kind is FailureKind.SYSTEM
 
 
 def corruptions(steps: list[Step]) -> list[tuple[str, list[Step]]]:

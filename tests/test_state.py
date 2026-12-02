@@ -7,7 +7,14 @@ from typing import Any
 import pytest
 
 from aeh.contract.ids import TaskId
-from aeh.observe.events.schema import Event, ObservationEvent, Outcome, Source, TaskEvent
+from aeh.observe.events.schema import (
+    Event,
+    FailureKind,
+    ObservationEvent,
+    Outcome,
+    Source,
+    TaskEvent,
+)
 from aeh.observe.state.rebuild import rebuild_tasks
 from aeh.observe.state.task import IllegalTransition, Task
 
@@ -41,8 +48,11 @@ def aeh(etype: TaskEvent, attempt: str = A1, **over: Any) -> Event:
     return Event(**base)
 
 
-def terminal(outcome: Outcome, attempt: str = A1) -> Event:
-    return aeh(T.TERMINAL, attempt, attrs={"outcome": outcome.value})
+def terminal(outcome: Outcome, attempt: str = A1, kind: FailureKind = FailureKind.SYSTEM) -> Event:
+    attrs = {"outcome": outcome.value}
+    if outcome is Outcome.FAILED:
+        attrs["failure_kind"] = kind.value
+    return aeh(T.TERMINAL, attempt, attrs=attrs)
 
 
 def af(etype: TaskEvent, attempt: str | None = A1) -> Event:
@@ -70,8 +80,7 @@ def test_retry_after_a_system_failure_applies() -> None:
         [
             aeh(T.CREATED),
             aeh(T.PAYLOAD_START),
-            terminal(Outcome.FAILED),
-            aeh(T.ATTEMPT_FAILED),
+            terminal(Outcome.FAILED),  # failure_kind=system
             aeh(T.PAYLOAD_START, A2),
             aeh(T.PAYLOAD_FINISH, A2),
             aeh(T.RESULT_AVAILABLE, A2),
@@ -80,6 +89,7 @@ def test_retry_after_a_system_failure_applies() -> None:
     )
     assert task.stage == "fold"
     assert [a.outcome for a in task.attempts.values()] == [Outcome.FAILED, Outcome.COMPLETED]
+    assert [a.failure_kind for a in task.attempts.values()] == [FailureKind.SYSTEM, None]
     assert T.PAYLOAD_FINISH not in task.attempts[1].aeh_lifecycle  # skipped points are allowed
 
 
@@ -109,11 +119,23 @@ def test_attempt_without_terminal_has_no_outcome() -> None:
         (lambda: [aeh(T.CREATED), aeh(T.SUBMITTED)], "not a point AEH writes"),
         (
             lambda: [aeh(T.CREATED), aeh(T.PAYLOAD_START), aeh(T.PAYLOAD_START, A2)],
-            "opened before attempt 1 failed",
+            "without a system failure of attempt 1",
         ),
         (
             lambda: [aeh(T.CREATED), terminal(Outcome.CANCELLED), aeh(T.PAYLOAD_START, A2)],
-            "opened before attempt 1 failed",
+            "without a system failure of attempt 1",
+        ),
+        (
+            lambda: [
+                aeh(T.CREATED),
+                terminal(Outcome.FAILED, kind=FailureKind.STAGE_ERROR),
+                aeh(T.PAYLOAD_START, A2),
+            ],
+            "without a system failure of attempt 1",  # a stage error is never retried
+        ),
+        (
+            lambda: [aeh(T.CREATED), af(T.TERMINAL), aeh(T.PAYLOAD_START, A2)],
+            "without a system failure of attempt 1",  # AsyncFlow's terminal does not count
         ),
         (
             lambda: [
@@ -123,19 +145,6 @@ def test_attempt_without_terminal_has_no_outcome() -> None:
                 aeh(T.PAYLOAD_START, "t-fold-dock1-3-a3"),
             ],
             "more than 2 attempts",
-        ),
-        (
-            lambda: [aeh(T.CREATED), terminal(Outcome.COMPLETED), aeh(T.ATTEMPT_FAILED)],
-            "without a failed terminal",
-        ),
-        (
-            lambda: [
-                aeh(T.CREATED),
-                terminal(Outcome.FAILED),
-                aeh(T.PAYLOAD_START, A2),
-                aeh(T.ATTEMPT_FAILED),
-            ],
-            "after the retry began",
         ),
     ],
 )
