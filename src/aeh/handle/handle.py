@@ -146,7 +146,7 @@ class Handle:
         registered = self._flow.block(stage)  # a version of the stage the engine tracks
         return registered(self, *deps)  # every stage takes the Handle first, then its inputs
 
-    def worker(
+    def worker(  # layer 1: receives the settings
         self,
         *,
         name: str,
@@ -184,10 +184,15 @@ class Handle:
         """
         TaskId.build(name, "run", 0)  # reject a bad name now, not at the first call
 
-        def decorate(fn: AsyncFn) -> AsyncFn:
-            task = self._flow.function_task(**asyncflow_kwargs)(_for_child(fn, self._ctx))
+        def decorate(fn: AsyncFn) -> AsyncFn:  # layer 2: receives the function
+            # a) Build the function the Dragon child will run: fn, plus the child-side recording
+            #    (restore sys.path, payload_start, fn, payload_finish). Nothing runs yet.
+            in_child = _for_child(fn, self._ctx)
+            # b) Register it with AsyncFlow, the same as writing @flow.function_task(...) above it.
+            #    Calling task(...) later submits it to the backend and returns a future.
+            task = self._flow.function_task(**asyncflow_kwargs)(in_child)
 
-            @functools.wraps(fn)
+            @functools.wraps(fn)  # layer 3: calls the function and does something else
             async def stand_in(*args: Any, **kwargs: Any) -> Any:
                 return await self._call(task, name, resource, key, args, kwargs)
 
