@@ -66,8 +66,8 @@ def classify(exc: BaseException) -> FailureKind:
     return FailureKind.SYSTEM
 
 
-def _for_child(fn: AsyncFn, ctx: WorkerContext) -> AsyncFn:
-    """Wrap a worker function to run, recorded, inside the task's own process.
+def _make_remote(fn: AsyncFn, ctx: WorkerContext) -> AsyncFn:
+    """Build the remote version of a worker function: what runs, recorded, in the task's process.
 
     Module level on purpose: the wrapper can then hold only ``fn`` and ``ctx``, never the Handle
     or the engine, which cannot be shipped to another process.
@@ -81,13 +81,13 @@ def _for_child(fn: AsyncFn, ctx: WorkerContext) -> AsyncFn:
     """
 
     @functools.wraps(fn)
-    async def in_child(*args: Any, _aeh_attempt: str, **kwargs: Any) -> Any:
+    async def remote_fn(*args: Any, _aeh_attempt: str, **kwargs: Any) -> Any:
         # Imported here, in the child, from site-packages: the only path a fresh process has.
         from aeh.handle.worker import run_payload
 
         return await run_payload(fn, args, kwargs, attempt=_aeh_attempt, ctx=ctx)
 
-    return in_child
+    return remote_fn
 
 
 class Handle:
@@ -187,14 +187,14 @@ class Handle:
         def decorate(fn: AsyncFn) -> AsyncFn:  # layer 2: receives the function
             # a) Build the function the Dragon child will run: fn, plus the child-side recording
             #    (restore sys.path, payload_start, fn, payload_finish). Nothing runs yet.
-            in_child = _for_child(fn, self._ctx)
+            remote_fn = _make_remote(fn, self._ctx)
             # b) Register it with AsyncFlow, the same as writing @flow.function_task(...) above it.
-            #    Calling task(...) later submits it to the backend and returns a future.
-            task = self._flow.function_task(**asyncflow_kwargs)(in_child)
+            #    Calling af_task(...) later submits it to the backend and returns a future.
+            af_task = self._flow.function_task(**asyncflow_kwargs)(remote_fn)
 
             @functools.wraps(fn)  # layer 3: calls the function and does something else
             async def stand_in(*args: Any, **kwargs: Any) -> Any:
-                return await self._call(task, name, resource, key, args, kwargs)
+                return await self._call(af_task, name, resource, key, args, kwargs)
 
             return stand_in  # the stage's name for the function now points here
 
@@ -202,7 +202,7 @@ class Handle:
 
     async def _call(
         self,
-        task: AsyncFn,
+        af_task: AsyncFn,
         name: str,
         resource: str,
         key: Key | None,
@@ -212,7 +212,7 @@ class Handle:
         """Run one worker call as an AsyncFlow task, recording it from the parent.
 
         Args:
-            task: The registered AsyncFlow task.
+            af_task: The registered AsyncFlow task.
             name: The worker's stage name.
             resource: ``cpu`` or ``gpu``.
             key: The worker's key, or None.
@@ -235,7 +235,7 @@ class Handle:
         #    _aeh_attempt tells the child which attempt it is running.
         label = str(attempt)
         try:
-            result = await task(*args, workflow_id=label, _aeh_attempt=label, **kwargs)
+            result = await af_task(*args, workflow_id=label, _aeh_attempt=label, **kwargs)
         except asyncio.CancelledError:
             self._emit(TaskEvent.TERMINAL, attempt, name, {"outcome": Outcome.CANCELLED.value})
             raise
