@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from aeh.contract.ids import AttemptId, TaskId
-from aeh.handle.worker import STAGE_ERROR_MARKER, StageError, WorkerContext
+from aeh.handle.worker import STAGE_ERROR_MARKER, StageError, WorkerContext, run_payload
 from aeh.observe.events.emitter import Emitter
 from aeh.observe.events.schema import AttrValue, FailureKind, Outcome, Source, TaskEvent
 from aeh.observe.timing.clock import stamp
@@ -82,9 +82,6 @@ def _make_remote(fn: AsyncFn, ctx: WorkerContext) -> AsyncFn:
 
     @functools.wraps(fn)
     async def remote_fn(*args: Any, _aeh_attempt: str, **kwargs: Any) -> Any:
-        # Imported here, in the child, from site-packages: the only path a fresh process has.
-        from aeh.handle.worker import run_payload
-
         return await run_payload(fn, args, kwargs, attempt=_aeh_attempt, ctx=ctx)
 
     return remote_fn
@@ -192,7 +189,9 @@ class Handle:
             #    Calling af_task(...) later submits it to the backend and returns a future.
             af_task = self._flow.function_task(**asyncflow_kwargs)(remote_fn)
 
-            @functools.wraps(fn)  # layer 3: calls the function and does something else
+            @functools.wraps(
+                fn
+            )  # layer 3: calls the function w some arguments and does something else
             async def stand_in(*args: Any, **kwargs: Any) -> Any:
                 return await self._call(af_task, name, resource, key, args, kwargs)
 
