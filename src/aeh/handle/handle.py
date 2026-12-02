@@ -15,6 +15,9 @@ One Handle per run, passed to every stage. It does two things:
 ``handle.run`` also writes ``stage_event`` (``phase`` start and end, ``outcome`` on end) around
 each stage, the stage's own wall time including work it does in the parent.
 
+``Handle(observe=False)`` is the overhead pilot's baseline: no event is written, in the parent or
+in any worker, and nothing else changes (same names, labels, calls and order).
+
 The child side is ``aeh.handle.worker``. Retry is off: a system failure is recorded and the task
 ends. Telling a system failure from a stage error depends on the backend (open question #29) and
 lives in ``classify`` alone.
@@ -132,6 +135,7 @@ class Handle:
         events_dir: Path,
         sys_paths: tuple[str, ...] = (),
         log_path: Path | None = None,
+        observe: bool = True,
     ) -> None:
         """Create the Handle for one run.
 
@@ -143,8 +147,11 @@ class Handle:
             events_dir: Directory of the run's event files; workers write theirs here.
             sys_paths: Paths the science code needs on ``sys.path`` in every worker.
             log_path: The run's shared log file, re-attached in every worker.
+            observe: False writes no events anywhere, parent or worker, and leaves execution as it
+                is: the overhead pilot's baseline. Normal runs always observe.
         """
         self._flow = flow
+        self._observe = observe
         self.config = config
         self.out_dir = Path(out_dir)
         self._emitter = emitter
@@ -154,6 +161,7 @@ class Handle:
             events_dir=str(events_dir),
             sys_paths=tuple(str(p) for p in sys_paths),
             log_path=str(log_path) if log_path else None,
+            observe=observe,
         )
         self._task_ids: set[TaskId] = set()  # every task id handed out in this run
 
@@ -185,8 +193,11 @@ class Handle:
             stage: ``async def stage(handle, *dependencies)``.
 
         Returns:
-            The same stage, recorded. It keeps the stage's name and signature.
+            The same stage, recorded. It keeps the stage's name and signature. With observation
+            off, the stage itself, untouched.
         """
+        if not self._observe:
+            return stage
 
         @functools.wraps(stage)
         async def observed(handle: Handle, *deps: Any) -> Any:
@@ -212,6 +223,8 @@ class Handle:
             phase: ``start`` or ``end``.
             attrs: Extra details; ``outcome`` on ``end``.
         """
+        if not self._observe:
+            return
         self._emitter.emit(
             event_type=ObservationEvent.STAGE_EVENT,
             source=Source.HANDLE,
@@ -359,6 +372,8 @@ class Handle:
             kind: The worker's stage name.
             attrs: Details for this point.
         """
+        if not self._observe:
+            return
         self._emitter.emit(
             event_type=etype,
             source=Source.HANDLE,

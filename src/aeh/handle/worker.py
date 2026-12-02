@@ -54,12 +54,14 @@ class WorkerContext:
         events_dir: Directory of the run's event files.
         sys_paths: Paths the science code needs on ``sys.path``.
         log_path: The run's shared log file, if any.
+        observe: False runs payloads with no events and no usage reads (the overhead pilot).
     """
 
     run_id: str
     events_dir: str
     sys_paths: tuple[str, ...]
     log_path: str | None
+    observe: bool = True
 
 
 def attach_log_file(log_path: str | Path, level: int = logging.INFO) -> None:
@@ -169,7 +171,8 @@ async def run_payload(
         ctx: The run's settings for workers.
 
     ``payload_finish`` has ``raised``: None if ``fn`` returned, else the exception's type name
-    (``ValueError``, ``CancelledError``, ...).
+    (``ValueError``, ``CancelledError``, ...). With ``ctx.observe`` False nothing is written and
+    the payload's exception passes through unwrapped.
 
     Returns:
         Whatever ``fn`` returns, unchanged.
@@ -186,9 +189,13 @@ async def run_payload(
     if ctx.log_path:
         attach_log_file(ctx.log_path)
 
+    # 2. Observation off: run the payload and nothing else. Setup above is execution, so it stays.
+    if not ctx.observe:
+        return await fn(*args, **kwargs)
+
     emitter = process_emitter(ctx.run_id, Path(ctx.events_dir))
 
-    # 2. Record what the payload was given, then run it.
+    # 3. Record what the payload was given, then run it.
     _emit(emitter, TaskEvent.PAYLOAD_START, attempt, _given())
     user0, sys0, kids0, _, _ = _usage()
     raised: str | None = None
@@ -204,7 +211,7 @@ async def run_payload(
         raised = type(exc).__name__
         raise
     finally:
-        # 3. Record what it used, whether it returned or raised.
+        # 4. Record what it used, whether it returned or raised.
         user1, sys1, kids1, self_peak_mb, kids_peak_mb = _usage()
         _emit(
             emitter,

@@ -91,3 +91,21 @@ def test_memory_used_by_a_child_shows_in_the_children_peak(tmp_path: Path) -> No
     attrs = finish_attrs(tmp_path)
     assert attrs["rss_peak_children_mb"] > 100
     assert attrs["rss_peak_self_mb"] < attrs["rss_peak_children_mb"]
+
+
+def test_with_observation_off_nothing_is_written_and_errors_are_not_wrapped(tmp_path: Path) -> None:
+    off = WorkerContext(
+        run_id="r", events_dir=str(tmp_path), sys_paths=(), log_path=None, observe=False
+    )
+
+    async def returns() -> str:
+        return "folded"
+
+    async def raises() -> None:
+        raise ValueError("bad PDB")
+
+    assert asyncio.run(run_payload(returns, (), {}, attempt=ATTEMPT, ctx=off)) == "folded"
+    with pytest.raises(ValueError, match="bad PDB") as err:
+        asyncio.run(run_payload(raises, (), {}, attempt=ATTEMPT, ctx=off))
+    assert not isinstance(err.value, StageError)
+    assert list(tmp_path.glob("worker-*.jsonl")) == []

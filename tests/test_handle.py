@@ -43,6 +43,7 @@ class FakeFlow:
         self.fail = fail
         self.as_text = as_text
         self.labels: list[str | None] = []
+        self.calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
         self.remotes: list[Callable[..., Any]] = []
 
     def function_task(self, **_: Any) -> Callable[..., Any]:
@@ -51,6 +52,7 @@ class FakeFlow:
 
             async def submit(*args: Any, workflow_id: str | None = None, **kwargs: Any) -> Any:
                 self.labels.append(workflow_id)
+                self.calls.append((args, kwargs))
                 if self.fail is not None:
                     raise self.fail
                 try:
@@ -71,7 +73,7 @@ class FakeFlow:
 class Run:
     """One run's Handle, writing to a temporary events directory."""
 
-    def __init__(self, tmp_path: Path, flow: FakeFlow) -> None:
+    def __init__(self, tmp_path: Path, flow: FakeFlow, observe: bool = True) -> None:
         self.events_dir = tmp_path / "events"
         self.events_dir.mkdir()
         self.sink = JsonlSink(self.events_dir / f"{socket.gethostname()}-{os.getpid()}.jsonl")
@@ -82,6 +84,7 @@ class Run:
             tmp_path,
             emitter=Emitter("41100_r0", self.sink.write),
             events_dir=self.events_dir,
+            observe=observe,
         )
 
     def events(self) -> list[Event]:
@@ -362,3 +365,77 @@ def test_the_observed_stage_keeps_its_name(tmp_path: Path) -> None:
 
     asyncio.run(run.handle.run(select))
     assert seen == ["select"]
+
+
+def run_a_pipeline(tmp_path: Path, observe: bool) -> tuple[Run, list[str]]:
+    """Two stages with fan-out workers and a once-per-run worker."""
+    run = Run(tmp_path, FakeFlow(), observe=observe)
+
+    @run.handle.worker(name="fold_oligomer", key=fold_id)
+    async def task_fold(dock_index: int, list_index: int, pre: dict[str, str]) -> str:
+        return f"{dock_index}.{list_index}:{pre['seq']}"
+
+    @run.handle.worker(name="export_af3_jobs", key=once)
+    async def task_export(folded: list[str]) -> int:
+        return len(folded)
+
+    async def fold_stage(handle: Handle) -> list[str]:
+        return await asyncio.gather(
+            task_fold(1, 0, {"seq": "MKV"}),
+            task_fold(1, 1, {"seq": "GG"}),
+            task_fold(2, 0, {"seq": "AA"}),
+        )
+
+    async def export_stage(handle: Handle, folded: list[str]) -> int:
+        return await task_export(folded)
+
+    async def pipeline() -> list[str]:
+        folded = await run.handle.run(fold_stage)
+        await run.handle.run(export_stage, folded)
+        return folded
+
+    return run, asyncio.run(pipeline())
+
+
+def test_observation_off_executes_exactly_the_same_calls(tmp_path: Path) -> None:
+    (tmp_path / "on").mkdir()
+    (tmp_path / "off").mkdir()
+    on, result_on = run_a_pipeline(tmp_path / "on", observe=True)
+    off, result_off = run_a_pipeline(tmp_path / "off", observe=False)
+
+    assert result_off == result_on
+    # the same AsyncFlow calls, in the same order, with the same arguments and labels
+    assert off.flow.labels == on.flow.labels
+    assert [a for a, _ in off.flow.calls] == [a for a, _ in on.flow.calls]
+    assert [sorted(k) for _, k in off.flow.calls] == [sorted(k) for _, k in on.flow.calls]
+    # but only the observed run wrote anything
+    assert len(on.events()) > 0
+    assert off.events() == []
+
+
+def test_with_observation_off_a_payload_error_passes_through_unwrapped(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow(), observe=False)
+
+    @run.handle.worker(name="score_with_rosetta", key=fold_id)
+    async def task_rosetta(dock_index: int, list_index: int, pre: dict[str, str]) -> None:
+        raise ValueError("bad PDB")
+
+    with pytest.raises(ValueError, match="bad PDB") as err:
+        asyncio.run(task_rosetta(1, 0, {}))
+    assert not isinstance(err.value, StageError)
+    assert run.events() == []
+
+
+def test_with_observation_off_the_duplicate_check_still_applies(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow(), observe=False)
+
+    @run.handle.worker(name="prescore", key=once)
+    async def task_prescore(chunk: list[int]) -> int:
+        return len(chunk)
+
+    async def stage() -> None:
+        await task_prescore([1])
+        await task_prescore([2])
+
+    with pytest.raises(ValueError, match="give the worker a key"):
+        asyncio.run(stage())
