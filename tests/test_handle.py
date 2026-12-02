@@ -151,6 +151,18 @@ def test_once_names_a_worker_called_once_per_run(tmp_path: Path) -> None:
     assert list(map(str, run.tasks())) == ["t-dock_setup-run-0"]
 
 
+def test_once_is_reachable_from_the_handle(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+    assert run.handle.once() == ("run", 0)
+
+    @run.handle.worker(name="dock_setup", key=run.handle.once)
+    async def task_dock_setup() -> int:
+        return 1
+
+    assert asyncio.run(task_dock_setup()) == 1
+    assert list(map(str, run.tasks())) == ["t-dock_setup-run-0"]
+
+
 def test_a_worker_without_a_key_is_refused_at_registration(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow())
     with pytest.raises(TypeError):

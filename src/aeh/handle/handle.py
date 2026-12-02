@@ -157,6 +157,10 @@ class Handle:
         )
         self._task_ids: set[TaskId] = set()  # every task id handed out in this run
 
+    # Stage files import nothing from AEH, so they reach ``once`` through the Handle they receive:
+    # ``@handle.worker(name="export_af3_jobs", key=handle.once)``.
+    once = staticmethod(once)
+
     def run(self, stage: AsyncFn, *deps: Any) -> Any:
         """Register ``stage`` as an AsyncFlow block and call it with this Handle.
 
