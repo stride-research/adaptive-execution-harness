@@ -11,7 +11,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aeh.contract.ids import TaskId
-from aeh.observe.events.schema import Event, Outcome, TaskEvent
+from aeh.observe.events.schema import Event, Outcome, Source, TaskEvent
 from aeh.observe.state.rebuild import rebuild_tasks
 from aeh.observe.state.task import AEH_ORDER, IllegalTransition, Task
 
@@ -28,7 +28,7 @@ def make(step: Step, n: int) -> Event:
         event_id=f"e{n}",
         event_type=etype,
         run_id="r",
-        source="handle",
+        source=Source.HANDLE,
         schema_version=1,
         host="fortran",
         pid=100,
@@ -44,14 +44,12 @@ def make(step: Step, n: int) -> Event:
 
 
 def make_af(etype: TaskEvent, k: int, n: int) -> Event:
-    attrs: dict[str, Any] = {"af.workflow_id": f"{TID}-a{k}"}
-    if etype is T.TERMINAL:
-        attrs["outcome"] = "completed"
+    attrs: dict[str, Any] = {"outcome": "completed"} if etype is T.TERMINAL else {}
     return Event(
         event_id=f"af{n}",
         event_type=etype,
         run_id="r",
-        source="asyncflow",
+        source=Source.ASYNCFLOW,
         schema_version=1,
         host="fortran",
         pid=100,
@@ -61,6 +59,7 @@ def make_af(etype: TaskEvent, k: int, n: int) -> Event:
         t_utc=datetime(2026, 12, 1, tzinfo=UTC),
         t_received=None,
         task_id=f"task.{n:06d}",
+        attempt_id=f"{TID}-a{k}",
         attrs=attrs,
     )
 
@@ -91,12 +90,12 @@ def with_asyncflow(draw: st.DrawFn) -> tuple[list[Event], list[Event]]:
     """AEH events in order, plus AsyncFlow events for the same attempts (no duplicates)."""
     steps = draw(lifecycles())
     attempts = sorted({k for _, k, _ in steps})
-    foreign = [
+    asyncflow = [
         make_af(p, k, n)
         for n, (k, p) in enumerate((k, p) for k in attempts for p in AF_POINTS)
         if draw(st.booleans())
     ]
-    return to_events(steps), foreign
+    return to_events(steps), asyncflow
 
 
 def run(events: list[Event]) -> Task:
@@ -110,13 +109,13 @@ def run(events: list[Event]) -> Task:
 def test_legal_lifecycles_apply_and_keep_invariants(steps: list[Step]) -> None:
     task = run(to_events(steps))
     assert task.created is not None
-    begun = [a for a in task.attempts.values() if a.points]
+    begun = [a for a in task.attempts.values() if a.aeh_lifecycle]
     assert len(begun) <= 2
     for a in begun:
-        lifecycle = [p for p in a.points if p is not T.ATTEMPT_FAILED]
+        lifecycle = [p for p in a.aeh_lifecycle if p is not T.ATTEMPT_FAILED]
         assert lifecycle == sorted(lifecycle, key=AEH_ORDER.index)
-        assert (T.TERMINAL in a.points) == (a.outcome is not None)
-        if T.ATTEMPT_FAILED in a.points:
+        assert (T.TERMINAL in a.aeh_lifecycle) == (a.outcome is not None)
+        if T.ATTEMPT_FAILED in a.aeh_lifecycle:
             assert a.outcome is Outcome.FAILED
     if 2 in task.attempts:
         assert task.attempts[1].outcome is Outcome.FAILED
@@ -152,12 +151,12 @@ def test_every_corruption_raises_illegal_transition(steps: list[Step]) -> None:
 def test_live_and_offline_give_the_same_task(
     generated: tuple[list[Event], list[Event]], rnd: Any
 ) -> None:
-    aeh, foreign = generated
+    aeh, asyncflow = generated
     # live: AsyncFlow events interleaved at random positions, applied as they come
     live = list(aeh)
-    for ev in foreign:
+    for ev in asyncflow:
         live.insert(rnd.randint(0, len(live)), ev)
     # offline: the whole bundle in any file order
-    bundle = aeh + foreign
+    bundle = aeh + asyncflow
     rnd.shuffle(bundle)
     assert rebuild_tasks(bundle) == {TID: run(live)}

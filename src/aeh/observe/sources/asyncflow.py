@@ -1,10 +1,11 @@
 """Bridge from AsyncFlow's telemetry stream to AEH events.
 
 A supplement to AEH's own writers (the Handle and worker instrumentation), which stamp monotonic
-clocks. In S and A, AsyncFlow is the only source for ready, queued and
-submitted; it carries wall-clock time only. Duck-typed on the event attributes, so nothing
-here imports AsyncFlow or RHAPSODY. Every source field survives, under the ``af.`` key prefix,
-and an event type with no mapping is kept as ``source_event`` rather than dropped.
+clocks. In S and A, AsyncFlow is the only source for ready, queued and submitted; it carries
+wall-clock time only. Duck-typed on the event attributes, so nothing here imports AsyncFlow or
+RHAPSODY. The Handle passes each call's AEH attempt id as AsyncFlow's ``workflow_id`` label; the
+bridge turns it into the event's ``attempt_id``. Every source field survives, under the ``af.``
+key prefix, and an event type with no mapping is kept as ``source_event`` rather than dropped.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from aeh.contract.ids import AttemptId
 from aeh.observe.events.emitter import Emitter
 from aeh.observe.events.schema import (
     AttrValue,
@@ -20,11 +22,12 @@ from aeh.observe.events.schema import (
     EventType,
     ObservationEvent,
     Outcome,
+    Source,
     TaskEvent,
 )
 from aeh.observe.timing.clock import Stamp
 
-SOURCE = "asyncflow"
+SOURCE = Source.ASYNCFLOW
 PREFIX = "af."
 
 # AsyncFlow or RHAPSODY event name -> (our type, extra attrs).
@@ -42,6 +45,9 @@ _MAP: dict[str, tuple[EventType, dict[str, AttrValue]]] = {
 
 # Key in the source's ``attributes`` that names the task's stage or function. It becomes ``kind``.
 _KIND_KEY = "executable"
+
+# Key in the source's ``attributes`` holding the call's label. The Handle sets it to the attempt id.
+_LABEL_KEY = "asyncflow.workflow_id"
 
 # Source fields that land in the envelope instead of attrs.
 _ENVELOPE = frozenset(
@@ -130,12 +136,38 @@ def _kind(ev: Any) -> str | None:
     return name if isinstance(name, str) and name else None
 
 
+def _attempt_id(ev: Any) -> str | None:
+    """Read the AEH attempt id from the call's label.
+
+    Examples:
+        label ``"t-fold-dock1-3-a1"`` -> ``"t-fold-dock1-3-a1"``
+        no label (a block, or a call that did not go through the Handle) -> None
+        label ``"wf-1a2b3c4d"`` (an AsyncFlow workflow name, not an attempt id) -> None
+
+    Args:
+        ev: A source telemetry event.
+
+    Returns:
+        The attempt id, or None when the label is missing or is not an AEH attempt id.
+    """
+    source_attrs = getattr(ev, "attributes", None)
+    label = source_attrs.get(_LABEL_KEY) if isinstance(source_attrs, dict) else None
+    if not isinstance(label, str):
+        return None
+    try:
+        AttemptId.parse(label)
+    except ValueError:
+        return None
+    return label
+
+
 class AsyncFlowBridge:
     """Translate AsyncFlow telemetry events into AEH events, written through the process's Emitter.
 
     AsyncFlow gives wall-clock time only, so ``clock_id`` and ``t_mono`` stay None and ``t_utc``
     is the event's own time; the receipt time goes to ``t_received``. ``task_id`` is AsyncFlow's
-    uid, and ``kind`` is the function name AsyncFlow reports as ``executable``.
+    uid, ``attempt_id`` the AEH attempt from the call's label, and ``kind`` the function name
+    AsyncFlow reports as ``executable``.
     """
 
     def __init__(self, emitter: Emitter) -> None:
@@ -173,6 +205,7 @@ class AsyncFlowBridge:
             stamp=Stamp(clock_id=None, t_mono=None, t_utc=t_utc),
             t_received=datetime.now(UTC),
             task_id=ev.task_id,
+            attempt_id=_attempt_id(ev),
             backend=ev.backend,
             node=ev.node_id,
             kind=_kind(ev),

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from aeh.contract.ids import TaskId
-from aeh.observe.events.schema import FOREIGN_SOURCES, Event
+from aeh.observe.events.schema import Event, Source
 from aeh.observe.state.task import Task, owner
 
 
@@ -28,12 +28,12 @@ def rebuild_tasks(events: Iterable[Event]) -> dict[TaskId, Task]:
     """
     # 1. Keep the events that belong to an AEH attempt, split by writer.
     aeh: list[Event] = []
-    foreign: list[Event] = []
+    asyncflow: list[Event] = []
     for ev in events:
         if owner(ev) is None:
             continue  # resource samples, run events, AsyncFlow calls without our label
-        if ev.source in FOREIGN_SOURCES:
-            foreign.append(ev)
+        if ev.source is Source.ASYNCFLOW:
+            asyncflow.append(ev)
         else:
             aeh.append(ev)
 
@@ -47,7 +47,7 @@ def rebuild_tasks(events: Iterable[Event]) -> dict[TaskId, Task]:
 
     # 3. Apply them. AsyncFlow events go last: they are never checked, so position changes nothing.
     tasks: dict[TaskId, Task] = {}
-    for ev in aeh + foreign:
+    for ev in aeh + asyncflow:
         attempt = owner(ev)
         assert attempt is not None  # step 1 kept only events with an owner
         if attempt.task not in tasks:

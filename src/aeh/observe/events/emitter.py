@@ -14,7 +14,7 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime
 
-from aeh.observe.events.schema import SCHEMA_VERSION, AttrValue, Event, EventType
+from aeh.observe.events.schema import SCHEMA_VERSION, AttrValue, Event, EventType, Source
 from aeh.observe.timing.clock import Stamp
 
 
@@ -45,7 +45,7 @@ class Emitter:
         self,
         *,
         event_type: EventType,
-        source: str,
+        source: Source,
         stamp: Stamp,
         t_received: datetime | None = None,
         task_id: str | None = None,
@@ -62,7 +62,7 @@ class Emitter:
 
         Args:
             event_type: Registered type.
-            source: Which writer emits it, e.g. ``asyncflow``.
+            source: Which writer emits it.
             stamp: When it happened, on the writer's clocks.
             t_received: When a collector received it, for events relayed from another source.
             task_id: The task it concerns.

@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from aeh.observe.events.schema import Event, ObservationEvent
+from aeh.observe.events.schema import Event, ObservationEvent, Source
 from aeh.observe.measures.intervals import interval, order
 from aeh.observe.measures.status import Status
 
@@ -17,7 +17,7 @@ def ev(**over: Any) -> Event:
         "event_id": "e",
         "event_type": ObservationEvent.STAGE_EVENT,
         "run_id": "r",
-        "source": "handle",
+        "source": Source.HANDLE,
         "schema_version": 1,
         "host": "fortran",
         "pid": 100,
@@ -58,15 +58,17 @@ def test_different_clocks_are_invalid_even_with_wall_time() -> None:
 
 
 def test_no_monotonic_clock_falls_back_to_wall_clock_on_one_host() -> None:
-    start = ev(source="asyncflow", clock_id=None, t_mono=None)
-    end = ev(source="asyncflow", clock_id=None, t_mono=None, t_utc=T0 + timedelta(seconds=0.017))
+    start = ev(source=Source.ASYNCFLOW, clock_id=None, t_mono=None)
+    end = ev(
+        source=Source.ASYNCFLOW, clock_id=None, t_mono=None, t_utc=T0 + timedelta(seconds=0.017)
+    )
     m = interval(start, end)
     assert (m.status, m.basis) == (Status.MEASURED, "wall_clock")
     assert m.value == pytest.approx(0.017)
 
 
 def test_one_monotonic_and_one_wall_event_use_the_wall_clock() -> None:
-    start = ev(source="asyncflow", clock_id=None, t_mono=None)
+    start = ev(source=Source.ASYNCFLOW, clock_id=None, t_mono=None)
     end = ev(t_utc=T0 + timedelta(seconds=2))
     assert interval(start, end).basis == "wall_clock"
 
@@ -90,8 +92,8 @@ def test_order_groups_by_clock_and_never_mixes_clocks() -> None:
     a1 = ev(t_mono=30, counter=0)
     a2 = ev(t_mono=10, counter=1, pid=200)
     b1 = ev(clock_id="haskell:boot-b", host="haskell", t_mono=1)
-    w2 = ev(source="asyncflow", clock_id=None, t_mono=None, counter=5)
-    w1 = ev(source="asyncflow", clock_id=None, t_mono=None, counter=4)
+    w2 = ev(source=Source.ASYNCFLOW, clock_id=None, t_mono=None, counter=5)
+    w1 = ev(source=Source.ASYNCFLOW, clock_id=None, t_mono=None, counter=4)
     groups = order([a1, b1, w2, a2, w1])
     assert groups["fortran:boot-a"] == [a2, a1]
     assert groups["haskell:boot-b"] == [b1]

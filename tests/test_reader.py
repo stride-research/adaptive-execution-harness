@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from aeh.observe.events.reader import read_events
-from aeh.observe.events.schema import Event, TaskEvent, dump_event
+from aeh.observe.events.schema import Event, Source, TaskEvent, dump_event
 from aeh.observe.events.sink import JsonlSink
 
 
@@ -16,7 +16,7 @@ def ev(n: int) -> Event:
         event_id=f"e{n}",
         event_type=TaskEvent.CREATED,
         run_id="run-1",
-        source="asyncflow",
+        source=Source.ASYNCFLOW,
         schema_version=1,
         host="h",
         pid=1,

@@ -105,10 +105,20 @@ class Outcome(StrEnum):
     CANCELLED = "cancelled"
 
 
-# Writers that are not AEH and do not know AEH's ids. Their task_id is their own (AsyncFlow's uid,
-# one per attempt), so the identity rule does not apply to them. An AsyncFlow event is joined to
-# its AEH attempt by attrs["af.workflow_id"], which the Handle sets to the attempt id at the call.
-FOREIGN_SOURCES: frozenset[str] = frozenset({"asyncflow"})
+class Source(StrEnum):
+    """Which writer emitted an event: one value per writer in the legend above."""
+
+    ASYNCFLOW = "asyncflow"  # AF
+    HANDLE = "handle"  # HD
+    WORKER = "worker"  # WK
+    COORDINATOR = "coordinator"  # CO
+    DRIVER = "driver"  # DR
+
+
+# Writers that are not AEH. Their task_id is their own (AsyncFlow's uid, one per attempt), so the
+# identity rule does not apply to them. The AsyncFlow bridge fills attempt_id from the label the
+# Handle passes at the call (``workflow_id``), and leaves it None for calls without one.
+FOREIGN_SOURCES: frozenset[Source] = frozenset({Source.ASYNCFLOW})
 
 # Events that must say how something ended.
 _OUTCOME_EVENTS: frozenset[EventType] = frozenset({TaskEvent.TERMINAL, RunEvent.RUN_ENDED})
@@ -124,7 +134,7 @@ class Event:
         event_id: Unique id of this event.
         event_type: Registered type, from any of the four groups.
         run_id: Run this event belongs to.
-        source: Which writer emitted it, e.g. ``handle``, ``worker`` or ``asyncflow``.
+        source: Which writer emitted it.
         schema_version: Schema version, 1 for this module.
         host: Host name of the emitting process.
         pid: Process id of the emitting process.
@@ -136,8 +146,9 @@ class Event:
         t_received: Collector receipt time; None at emission.
         task_id: The task the event concerns. AEH's ``TaskId`` for AEH writers, the runtime's
             own id for a foreign source.
-        attempt_id: Which try of that task. Required with ``task_id`` on task events from AEH
-            writers; foreign sources do not know it.
+        attempt_id: Which try of that task, e.g. ``t-fold-dock1-3-a2``. Required with
+            ``task_id`` on task events from AEH writers. On AsyncFlow events, the attempt named by
+            the call's label, or None when the call had none.
         backend: Execution backend the event concerns, when known.
         node: Node the event concerns, when known.
         kind: What sort of task it is, i.e. the stage or function name (``fold``, ``dock``).
@@ -148,7 +159,7 @@ class Event:
     event_id: str
     event_type: EventType
     run_id: str
-    source: str
+    source: Source
     schema_version: Literal[1]
     host: str
     pid: Annotated[int, Field(ge=0)]

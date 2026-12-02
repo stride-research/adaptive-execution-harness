@@ -203,3 +203,20 @@ def test_attach_starts_telemetry_and_subscribes() -> None:
     assert flow.kwargs == {"resource_poll_interval": 45.0}
     flow.telemetry.callbacks[0](FakeEvent("TaskStarted"))
     assert len(out) == 1
+
+
+@pytest.mark.parametrize(
+    ("label", "attempt_id"),
+    [
+        ("t-fold-dock1-3-a1", "t-fold-dock1-3-a1"),  # set by the Handle
+        (None, None),  # no label: a block, or a call outside the Handle
+        ("wf-1a2b3c4d", None),  # AsyncFlow's own workflow name, not an attempt id
+    ],
+)
+def test_attempt_id_comes_from_the_call_label(label: str | None, attempt_id: str | None) -> None:
+    bridge, out = collect()
+    attrs = {} if label is None else {"asyncflow.workflow_id": label}
+    bridge.on_event(FakeEvent("TaskSubmitted", attributes=attrs))
+    (event,) = out
+    assert event.attempt_id == attempt_id
+    assert event.task_id == "task.000007"  # AsyncFlow's uid stays the task_id

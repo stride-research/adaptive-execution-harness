@@ -13,6 +13,7 @@ from aeh.observe.events.schema import (
     EventType,
     ObservationEvent,
     RunEvent,
+    Source,
     TaskEvent,
     dump_event,
     load_event,
@@ -24,7 +25,7 @@ def make(**over: Any) -> Event:
         "event_id": "e1",
         "event_type": TaskEvent.PAYLOAD_START,
         "run_id": "run-1",
-        "source": "worker",
+        "source": Source.WORKER,
         "schema_version": 1,
         "host": "node042",
         "pid": 4242,
@@ -70,7 +71,7 @@ def test_frozen() -> None:
 
 
 def test_asyncflow_style_event_has_no_monotonic_clock() -> None:
-    event = make(source="asyncflow", clock_id=None, t_mono=None)
+    event = make(source=Source.ASYNCFLOW, clock_id=None, t_mono=None)
     assert load_event(dump_event(event)) == event
 
 
@@ -104,7 +105,7 @@ def test_aeh_task_events_need_task_and_attempt(missing: str) -> None:
 
 
 def test_foreign_sources_need_no_aeh_identity() -> None:
-    event = make(source="asyncflow", task_id="task.000042", attempt_id=None)
+    event = make(source=Source.ASYNCFLOW, task_id="task.000042", attempt_id=None)
     assert event.attempt_id is None
 
 
@@ -135,6 +136,8 @@ def test_strict_rejects_string_pid_and_unknown_type_string() -> None:
         make(pid="12")
     with pytest.raises(ValidationError):
         make(event_type="created")
+    with pytest.raises(ValidationError):
+        make(source="hadle")
 
 
 def test_attrs_hold_scalars_and_lists_of_scalars_only() -> None:

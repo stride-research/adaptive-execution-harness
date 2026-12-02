@@ -1,13 +1,13 @@
 """A task and its attempts, changed only by ``Task.apply(event)``.
 
-Two kinds of events reach a task:
+Every task event names its attempt in ``attempt_id`` (AsyncFlow's through the bridge), and each
+attempt keeps one lifecycle per writer:
 
-* AEH-written (Handle, worker, Coordinator). They share one monotonic clock, so their order is
-  trusted and checked against the lifecycle rules in ``Task._check``. A break raises
-  ``IllegalTransition``.
-* AsyncFlow-written. Wall clock only, and partly the same transitions seen by another observer,
-  so their order proves nothing. They are stored on their attempt and never raise. Each names its
-  attempt through the ``af.workflow_id`` label, which the Handle sets at the call.
+* ``aeh_lifecycle``: points the Handle, worker and Coordinator wrote. They share one monotonic
+  clock, so their order is trusted and checked against the rules in ``Task._check``. A break
+  raises ``IllegalTransition``.
+* ``af_lifecycle``: points AsyncFlow wrote. Wall clock only, and partly the same transitions seen
+  by another observer, so their order proves nothing. Stored, never checked.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
 from aeh.contract.ids import AttemptId, TaskId
-from aeh.observe.events.schema import FOREIGN_SOURCES, AttrValue, Event, Outcome, TaskEvent
+from aeh.observe.events.schema import Event, Outcome, Source, TaskEvent
 
 _STRICT = ConfigDict(strict=True)
 
@@ -26,7 +26,6 @@ _STRICT = ConfigDict(strict=True)
 MAX_ATTEMPTS = 2
 
 # The points AEH writes for one attempt, in lifecycle order. Only attempt 1 has ``created``.
-# ``attempt_failed`` is not in the list: it is a note written after a failed terminal.
 AEH_ORDER: tuple[TaskEvent, ...] = (
     TaskEvent.CREATED,
     TaskEvent.ADMITTED,
@@ -36,8 +35,9 @@ AEH_ORDER: tuple[TaskEvent, ...] = (
     TaskEvent.TERMINAL,
 )
 
-# Label AsyncFlow copies onto every event of a call; the Handle sets it to the attempt id.
-AF_ATTEMPT_KEY = "af.workflow_id"
+# Everything AEH may write on an attempt: the ordered points plus ``attempt_failed``, a note
+# written after a failed terminal (so it has no place in the order).
+AEH_POINTS: frozenset[TaskEvent] = frozenset({*AEH_ORDER, TaskEvent.ATTEMPT_FAILED})
 
 
 class IllegalTransition(Exception):
@@ -48,11 +48,10 @@ def owner(ev: Event) -> AttemptId | None:
     """Name the AEH attempt an event belongs to.
 
     Examples:
-        handle event, ``attempt_id="t-fold-dock1-3-a1"``          -> t-fold-dock1-3, attempt 1
-        AsyncFlow event, ``af.workflow_id="t-fold-dock1-3-a1"``   -> t-fold-dock1-3, attempt 1
-        AsyncFlow event with no label (a block)                   -> None
-        AsyncFlow event labelled ``"wf-1a2b3c4d"`` (its own name) -> None
-        ``resource_sample`` or ``run_started``                    -> None
+        Handle event, ``attempt_id="t-fold-dock1-3-a1"``                -> t-fold-dock1-3, a1
+        AsyncFlow event, ``attempt_id="t-fold-dock1-3-a1"`` (from label) -> t-fold-dock1-3, a1
+        AsyncFlow event, ``attempt_id=None`` (call without a label)      -> None
+        ``resource_sample`` or ``run_started``                           -> None
 
     Args:
         ev: Any event.
@@ -61,34 +60,15 @@ def owner(ev: Event) -> AttemptId | None:
         The attempt, or None when the event is about no AEH attempt.
 
     Raises:
-        ValueError: If an AEH event's ``attempt_id`` is malformed or names another task.
+        ValueError: If ``attempt_id`` is malformed, or an AEH event's attempt names another task.
     """
-    if not isinstance(ev.event_type, TaskEvent):
+    if not isinstance(ev.event_type, TaskEvent) or ev.attempt_id is None:
         return None
-    if ev.source in FOREIGN_SOURCES:
-        return _attempt_from_label(ev.attrs.get(AF_ATTEMPT_KEY))
-    assert ev.attempt_id is not None  # the schema requires it on AEH task events
     attempt = AttemptId.parse(ev.attempt_id)
-    if str(attempt.task) != ev.task_id:
+    # AsyncFlow's task_id is its own uid, so only AEH events can be checked against it.
+    if ev.source is not Source.ASYNCFLOW and str(attempt.task) != ev.task_id:
         raise ValueError(f"attempt {ev.attempt_id} does not belong to task {ev.task_id}")
     return attempt
-
-
-def _attempt_from_label(label: AttrValue) -> AttemptId | None:
-    """Read an AEH attempt id from an AsyncFlow label, if it holds one.
-
-    Args:
-        label: The value of ``af.workflow_id``, or None when the event has none.
-
-    Returns:
-        The attempt, or None when the label is missing or is not an AEH attempt id.
-    """
-    if not isinstance(label, str):
-        return None  # missing: the call did not go through the Handle
-    try:
-        return AttemptId.parse(label)
-    except ValueError:
-        return None  # text, but not ours, e.g. AsyncFlow's own workflow name
 
 
 @dataclass(slots=True, config=_STRICT)
@@ -97,18 +77,18 @@ class Attempt:
 
     Attributes:
         id: The attempt, e.g. ``t-fold-dock1-3-a1``.
-        points: Lifecycle points AEH wrote, checked for order.
-        foreign: Points AsyncFlow wrote, the first report of each, never checked.
+        aeh_lifecycle: Points AEH wrote, by type, checked for order.
+        af_lifecycle: Points AsyncFlow wrote, by type, the first report of each, never checked.
     """
 
     id: AttemptId
-    points: dict[TaskEvent, Event] = field(default_factory=dict)
-    foreign: dict[TaskEvent, Event] = field(default_factory=dict)
+    aeh_lifecycle: dict[TaskEvent, Event] = field(default_factory=dict)
+    af_lifecycle: dict[TaskEvent, Event] = field(default_factory=dict)
 
     @property
     def outcome(self) -> Outcome | None:
         """How the attempt ended by AEH's terminal, or None while it has none."""
-        terminal = self.points.get(TaskEvent.TERMINAL)
+        terminal = self.aeh_lifecycle.get(TaskEvent.TERMINAL)
         if terminal is None:
             return None
         value = terminal.attrs["outcome"]
@@ -137,7 +117,7 @@ class Task:
     def created(self) -> Event | None:
         """The AEH ``created`` event, which opens attempt 1."""
         first = self.attempts.get(1)
-        return None if first is None else first.points.get(TaskEvent.CREATED)
+        return None if first is None else first.aeh_lifecycle.get(TaskEvent.CREATED)
 
     def apply(self, ev: Event) -> None:
         """Record one event on its attempt. Checks the rules before changing anything.
@@ -156,13 +136,17 @@ class Task:
         assert isinstance(etype, TaskEvent)  # owner() returns None for any other type
         k = attempt_id.k
 
-        if ev.source in FOREIGN_SOURCES:
-            attempt = self.attempts.setdefault(k, Attempt(id=attempt_id))
-            attempt.foreign.setdefault(etype, ev)  # keep the first report of each point
+        if ev.source is Source.ASYNCFLOW:
+            if k not in self.attempts:
+                self.attempts[k] = Attempt(id=attempt_id)
+            if etype not in self.attempts[k].af_lifecycle:  # keep the first report of each point
+                self.attempts[k].af_lifecycle[etype] = ev
             return
 
         self._check(etype, k)  # raises before anything below runs
-        self.attempts.setdefault(k, Attempt(id=attempt_id)).points[etype] = ev
+        if k not in self.attempts:
+            self.attempts[k] = Attempt(id=attempt_id)
+        self.attempts[k].aeh_lifecycle[etype] = ev
 
     def _check(self, etype: TaskEvent, k: int) -> None:
         """Raise if AEH recording ``etype`` on attempt ``k`` now breaks a lifecycle rule.
@@ -175,14 +159,14 @@ class Task:
             IllegalTransition: Naming the rule that broke.
         """
         attempt = self.attempts.get(k)
-        points = attempt.points if attempt is not None else {}
+        recorded = attempt.aeh_lifecycle if attempt is not None else {}
         outcome = attempt.outcome if attempt is not None else None
         prev = self.attempts.get(k - 1)
-        is_first = not points  # this event would be the attempt's first AEH point
+        is_first = not recorded  # this event would be the attempt's first AEH point
         name = f"{self.id}-a{k}"
 
         # 1. Only AEH's own points. ready, queued, submitted and backend_started are AsyncFlow's.
-        if etype not in AEH_ORDER and etype is not TaskEvent.ATTEMPT_FAILED:
+        if etype not in AEH_POINTS:
             raise IllegalTransition(f"{name}: {etype.value} is not a point AEH writes")
 
         # 2. AEH retries once, so there are at most two attempts.
@@ -190,7 +174,7 @@ class Task:
             raise IllegalTransition(f"{name}: more than {MAX_ATTEMPTS} attempts")
 
         # 3. Each point at most once per attempt.
-        if etype in points:
+        if etype in recorded:
             raise IllegalTransition(f"{name}: {etype.value} twice")
 
         # 4. created opens attempt 1, and only attempt 1: a retry does not create the task again.
@@ -208,13 +192,13 @@ class Task:
             if outcome is not Outcome.FAILED:
                 raise IllegalTransition(f"{name}: attempt_failed without a failed terminal")
             retry = self.attempts.get(k + 1)
-            if retry is not None and retry.points:
+            if retry is not None and retry.aeh_lifecycle:
                 raise IllegalTransition(f"{name}: attempt_failed after the retry began")
             return
 
         # 7. Forward only: not after a point that comes later in AEH_ORDER. Skipping is fine.
         #    terminal is last in AEH_ORDER, so this also means nothing after the terminal.
         later = AEH_ORDER[AEH_ORDER.index(etype) + 1 :]
-        already = [p for p in later if p in points]
+        already = [p for p in later if p in recorded]
         if already:
             raise IllegalTransition(f"{name}: {etype.value} after {already[0].value}")
