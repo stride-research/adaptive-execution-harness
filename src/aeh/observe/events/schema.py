@@ -57,7 +57,7 @@ class TaskEvent(StrEnum):
     BACKEND_STARTED = "backend_started"  # AF     the backend reports RUNNING
     PAYLOAD_START = "payload_start"  # WK     science function begins
     PAYLOAD_FINISH = "payload_finish"  # WK     science function ends
-    RESULT_AVAILABLE = "result_available"  # HD CO  the parent can use the validated result
+    RESULT_AVAILABLE = "result_available"  # CO     result validated, ready to release (H and D)
     TERMINAL = "terminal"  # AF HD  how the attempt ended: attrs["outcome"]; AEH adds failure_kind
 
 

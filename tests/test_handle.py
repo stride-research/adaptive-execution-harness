@@ -15,7 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 from aeh.contract.ids import TaskId
-from aeh.handle.handle import Handle, classify
+from aeh.handle.handle import Handle, classify, once
 from aeh.handle.worker import STAGE_ERROR_MARKER, StageError
 from aeh.observe.events.emitter import Emitter
 from aeh.observe.events.reader import read_events
@@ -119,7 +119,6 @@ def test_a_call_is_named_from_its_data_and_fully_observed(tmp_path: Path) -> Non
         T.CREATED,
         T.PAYLOAD_START,
         T.PAYLOAD_FINISH,
-        T.RESULT_AVAILABLE,
         T.TERMINAL,
     ]
     assert attempt.outcome is Outcome.COMPLETED
@@ -130,10 +129,10 @@ def test_a_call_is_named_from_its_data_and_fully_observed(tmp_path: Path) -> Non
     assert "cores" in attempt.aeh_lifecycle[T.PAYLOAD_START].attrs
 
 
-def test_worker_called_once_needs_no_key(tmp_path: Path) -> None:
+def test_once_names_a_worker_called_once_per_run(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow())
 
-    @run.handle.worker(name="dock_setup")
+    @run.handle.worker(name="dock_setup", key=once)
     async def task_dock_setup() -> int:
         return 3
 
@@ -141,10 +140,16 @@ def test_worker_called_once_needs_no_key(tmp_path: Path) -> None:
     assert list(map(str, run.tasks())) == ["t-dock_setup-run-0"]
 
 
+def test_a_worker_without_a_key_is_refused_at_registration(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+    with pytest.raises(TypeError):
+        run.handle.worker(name="dock_setup")  # type: ignore[call-arg]
+
+
 def test_same_key_twice_is_refused(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow())
 
-    @run.handle.worker(name="prescore")
+    @run.handle.worker(name="prescore", key=once)
     async def task_prescore(chunk: list[int]) -> int:
         return len(chunk)
 
@@ -159,7 +164,7 @@ def test_same_key_twice_is_refused(tmp_path: Path) -> None:
 def test_bad_worker_name_is_refused_at_registration(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow())
     with pytest.raises(ValidationError):
-        run.handle.worker(name="Fold-Oligomer")
+        run.handle.worker(name="Fold-Oligomer", key=once)
 
 
 def test_payload_error_is_a_stage_error(tmp_path: Path) -> None:
@@ -181,7 +186,7 @@ def test_payload_error_is_a_stage_error(tmp_path: Path) -> None:
 def test_payload_error_returned_as_text_is_still_a_stage_error(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow(as_text=True))
 
-    @run.handle.worker(name="design_interface")
+    @run.handle.worker(name="design_interface", key=once)
     async def task_design() -> None:
         raise KeyError("chain B")
 
@@ -209,7 +214,7 @@ def test_worker_lost_before_the_payload_is_a_system_failure(tmp_path: Path) -> N
 def test_cancelled_call_ends_cancelled(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow(fail=asyncio.CancelledError()))
 
-    @run.handle.worker(name="export_af3_jobs")
+    @run.handle.worker(name="export_af3_jobs", key=once)
     async def task_export() -> None:
         return None
 
@@ -242,7 +247,7 @@ def test_the_worker_closure_carries_plain_data_only(tmp_path: Path) -> None:
     # The function shipped to a Dragon child must not capture the Handle or the engine.
     run = Run(tmp_path, FakeFlow())
 
-    @run.handle.worker(name="dock_setup")
+    @run.handle.worker(name="dock_setup", key=once)
     async def task_dock_setup() -> None:
         return None
 

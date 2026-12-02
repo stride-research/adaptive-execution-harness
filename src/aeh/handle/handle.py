@@ -10,7 +10,7 @@ One Handle per run, passed to every stage. It does two things:
         parent: key(1, 3, pre) -> ("dock1", 3) -> attempt t-fold_oligomer-dock1-3-a1
         parent: write created; submit to AsyncFlow labelled workflow_id=<attempt>
         child:  write payload_start; run task_fold(1, 3, pre); write payload_finish
-        parent: write result_available and terminal; return the result
+        parent: write terminal; return the result
 
 The child side is ``aeh.handle.worker``. Retry is off: a system failure is recorded and the task
 ends. Telling a system failure from a stage error depends on the backend (open question #29) and
@@ -41,6 +41,19 @@ AsyncFn = Callable[..., Awaitable[Any]]
 
 # Names a call's task from its arguments: ``key(*args, **kwargs) -> (scope, n)``.
 Key = Callable[..., tuple[str, int]]
+
+
+def once(*args: Any, **kwargs: Any) -> tuple[str, int]:
+    """Key for a worker that is called once per run: its task is ``t-<name>-run-0``.
+
+    Passing it says so on purpose. If the worker is then called a second time, the run stops with
+    a duplicate-task error instead of mislabelling the call.
+
+    Returns:
+        ``("run", 0)``.
+    """
+    return ("run", 0)
+
 
 # How much of a failure's message a terminal keeps.
 _REASON_CHARS = 500
@@ -149,7 +162,7 @@ class Handle:
         name: str,
         resource: str = "cpu",
         description: str = "",
-        key: Key | None = None,
+        key: Key,
         **asyncflow_kwargs: Any,
     ) -> Callable[[AsyncFn], AsyncFn]:
         """Decorator: calls of the decorated function run as AsyncFlow tasks and are recorded.
@@ -168,9 +181,9 @@ class Handle:
             name: The stage name in task ids, lowercase letters, digits and underscores.
             resource: ``cpu`` or ``gpu``, recorded on ``created``.
             description: What the worker does; documentation for readers, not recorded.
-            key: Receives the call's arguments and returns ``(scope, n)``: the candidate and its
-                index in the data, never the call order. Omit it for a worker called once per
-                run, whose task is ``t-<name>-run-0``.
+            key: Required. Receives the call's arguments and returns ``(scope, n)``: the candidate
+                and its index in the data, never the call order. Use ``once`` for a worker that
+                is called once per run.
             **asyncflow_kwargs: Passed to ``flow.function_task`` unchanged.
 
         Returns:
@@ -204,7 +217,7 @@ class Handle:
         af_task: AsyncFn,
         name: str,
         resource: str,
-        key: Key | None,
+        key: Key,
         args: tuple[Any, ...],
         kwargs: dict[str, Any],
     ) -> Any:
@@ -214,7 +227,7 @@ class Handle:
             af_task: The registered AsyncFlow task.
             name: The worker's stage name.
             resource: ``cpu`` or ``gpu``.
-            key: The worker's key, or None.
+            key: The worker's key.
             args: The call's positional arguments.
             kwargs: The call's keyword arguments.
 
@@ -226,7 +239,7 @@ class Handle:
             Exception: Whatever the task raised, after the failure is recorded.
         """
         # 1. Name the task from the call's data, and claim the id for this run.
-        scope, n = key(*args, **kwargs) if key is not None else ("run", 0)
+        scope, n = key(*args, **kwargs)
         attempt = self._open(TaskId.build(name, scope, n))
         self._emit(TaskEvent.CREATED, attempt, name, {"resource": resource})
 
@@ -247,8 +260,8 @@ class Handle:
             self._emit(TaskEvent.TERMINAL, attempt, name, failed)
             raise
 
-        # 3. The result is back in the parent.
-        self._emit(TaskEvent.RESULT_AVAILABLE, attempt, name, {})
+        # 3. The result is back in the parent. (No result_available: it means "validated and
+        #    ready to release to the controller", a step only the Coordinator has, in H and D.)
         self._emit(TaskEvent.TERMINAL, attempt, name, {"outcome": Outcome.COMPLETED.value})
         return result
 
