@@ -39,7 +39,7 @@ def _sum(parts: list[Measurement], what: str) -> Measurement:
     )
 
 
-def stage_task_seconds(tasks: Iterable[Task], stage: str, by: GroupBy = "stage") -> Measurement:
+def stage_task_seconds(tasks: Iterable[Task], group: str, by: GroupBy = "stage") -> Measurement:
     """Payload seconds a stage used, added over every attempt.
 
     Definition: the sum of ``payload_wall_s`` over every attempt of every task of the stage,
@@ -55,21 +55,20 @@ def stage_task_seconds(tasks: Iterable[Task], stage: str, by: GroupBy = "stage")
 
     Args:
         tasks: The run's tasks.
-        stage: The pipeline stage, e.g. ``fold`` (or the worker name if none was recorded).
-        by: ``stage`` (the default: ``stage`` names a pipeline stage, ``dock``) or ``sub_stage``
-            (``stage`` names a worker, ``prescore``).
+        group: The pipeline stage (``dock``), or with ``by="sub_stage"`` the worker (``prescore``).
+        by: Whether ``group`` names a ``stage`` (the default) or a ``sub_stage``.
 
     Returns:
         The payload seconds, or the reason there is none.
     """
-    mine = [t for t in tasks if group_of(t, by) == stage]
+    mine = [t for t in tasks if group_of(t, by) == group]
     if not mine:
-        return gap(Status.NOT_COLLECTED, f"no tasks for {by} {stage}", "stage")
-    return _sum([payload_wall_s(a) for t in mine for a in t.attempts.values()], f"{by} {stage}")
+        return gap(Status.NOT_COLLECTED, f"no tasks for {by} {group}", "stage")
+    return _sum([payload_wall_s(a) for t in mine for a in t.attempts.values()], f"{by} {group}")
 
 
 def stage_retry_task_seconds(
-    tasks: Iterable[Task], stage: str, by: GroupBy = "stage"
+    tasks: Iterable[Task], group: str, by: GroupBy = "stage"
 ) -> Measurement:
     """Payload seconds a stage spent on retries (attempt 2 and later).
 
@@ -85,17 +84,16 @@ def stage_retry_task_seconds(
 
     Args:
         tasks: The run's tasks.
-        stage: The pipeline stage (or the worker name if none was recorded).
-        by: ``stage`` (the default: ``stage`` names a pipeline stage, ``dock``) or ``sub_stage``
-            (``stage`` names a worker, ``prescore``).
+        group: The pipeline stage (``dock``), or with ``by="sub_stage"`` the worker (``prescore``).
+        by: Whether ``group`` names a ``stage`` (the default) or a ``sub_stage``.
 
     Returns:
         The retry payload seconds, or the reason there is none.
     """
-    mine = [t for t in tasks if group_of(t, by) == stage]
+    mine = [t for t in tasks if group_of(t, by) == group]
     if not mine:
-        return gap(Status.NOT_COLLECTED, f"no tasks for {by} {stage}", "stage")
+        return gap(Status.NOT_COLLECTED, f"no tasks for {by} {group}", "stage")
     retries = [payload_wall_s(a) for t in mine for k, a in t.attempts.items() if k >= 2]
     if not retries:
         return Measurement(Status.MEASURED, 0.0, "s", basis="monotonic", scope="stage")
-    return _sum(retries, f"{by} {stage} retries")
+    return _sum(retries, f"{by} {group} retries")

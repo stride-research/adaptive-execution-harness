@@ -264,7 +264,8 @@ class Handle:
             stage: The pipeline stage the worker belongs to (``dock``): the stage function that
                 calls it. Lowercase letters, digits and underscores.
             sub_stage: The worker's name (``prescore``), which is what task ids carry. Same
-                charset. A stage with a single worker may repeat its own name here.
+                charset. Required, like ``stage``: a stage with no separate parts passes its own
+                name here (``score_designs`` / ``score_designs``).
             resource: ``cpu`` or ``gpu``, recorded on ``created``.
             description: What the worker does; documentation for readers, not recorded.
             key: Required. Receives the call's arguments and returns ``(scope, n)``: the candidate

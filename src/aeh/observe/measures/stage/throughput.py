@@ -37,7 +37,7 @@ class EvaluationCounts:
     failed_attempts: int
 
 
-def evaluation_counts(tasks: Iterable[Task], stage: str, by: GroupBy = "stage") -> EvaluationCounts:
+def evaluation_counts(tasks: Iterable[Task], group: str, by: GroupBy = "stage") -> EvaluationCounts:
     """Count a stage's evaluations and attempts.
 
     Definition: a logical evaluation is one task of the stage. It is *completed* if any of its
@@ -51,14 +51,13 @@ def evaluation_counts(tasks: Iterable[Task], stage: str, by: GroupBy = "stage") 
 
     Args:
         tasks: The run's tasks.
-        stage: The pipeline stage, e.g. ``fold`` (or the worker name if none was recorded).
-        by: ``stage`` (the default: ``stage`` names a pipeline stage, ``dock``) or ``sub_stage``
-            (``stage`` names a worker, ``prescore``).
+        group: The pipeline stage (``dock``), or with ``by="sub_stage"`` the worker (``prescore``).
+        by: Whether ``group`` names a ``stage`` (the default) or a ``sub_stage``.
 
     Returns:
         The counts; zero evaluations for a stage with no tasks.
     """
-    mine = [t for t in tasks if group_of(t, by) == stage]
+    mine = [t for t in tasks if group_of(t, by) == group]
     completed = failed = cancelled = unfinished = attempts = failed_attempts = 0
     for task in mine:
         outcomes = [a.outcome for _, a in sorted(task.attempts.items())]
@@ -78,7 +77,7 @@ def evaluation_counts(tasks: Iterable[Task], stage: str, by: GroupBy = "stage") 
 
 
 def throughput_per_s(
-    tasks: Iterable[Task], stage: str, window: Measurement, by: GroupBy = "stage"
+    tasks: Iterable[Task], group: str, window: Measurement, by: GroupBy = "stage"
 ) -> Measurement:
     """Completed evaluations of a stage per second over a declared window.
 
@@ -95,17 +94,16 @@ def throughput_per_s(
 
     Args:
         tasks: The run's tasks.
-        stage: The pipeline stage (or the worker name if none was recorded).
-        by: ``stage`` (the default: ``stage`` names a pipeline stage, ``dock``) or ``sub_stage``
-            (``stage`` names a worker, ``prescore``).
+        group: The pipeline stage (``dock``), or with ``by="sub_stage"`` the worker (``prescore``).
+        by: Whether ``group`` names a ``stage`` (the default) or a ``sub_stage``.
         window: The time window, as a measurement; only a ``measured`` one is used.
 
     Returns:
         The throughput, or the reason there is none.
     """
-    counts = evaluation_counts(tasks, stage, by)
+    counts = evaluation_counts(tasks, group, by)
     if counts.evaluations == 0:
-        return gap(Status.NOT_COLLECTED, f"no tasks for {by} {stage}", "stage")
+        return gap(Status.NOT_COLLECTED, f"no tasks for {by} {group}", "stage")
     if window.status is not Status.MEASURED or window.value is None:
         return gap(
             window.status,

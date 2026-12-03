@@ -12,7 +12,7 @@ from aeh.observe.measures.utils.payloads import GroupBy, mono, one_clock, payloa
 from aeh.observe.state.task import Task
 
 
-def stage_execution_span_s(tasks: Iterable[Task], stage: str, by: GroupBy = "stage") -> Measurement:
+def stage_execution_span_s(tasks: Iterable[Task], group: str, by: GroupBy = "stage") -> Measurement:
     """Elapsed time of a stage's execution, gaps included.
 
     Definition: the last ``payload_finish`` minus the first ``payload_start`` over every attempt
@@ -29,23 +29,22 @@ def stage_execution_span_s(tasks: Iterable[Task], stage: str, by: GroupBy = "sta
 
     Args:
         tasks: The run's tasks.
-        stage: The pipeline stage, e.g. ``fold`` (or the worker name if none was recorded).
-        by: ``stage`` (the default: ``stage`` names a pipeline stage, ``dock``) or ``sub_stage``
-            (``stage`` names a worker, ``prescore``).
+        group: The pipeline stage (``dock``), or with ``by="sub_stage"`` the worker (``prescore``).
+        by: Whether ``group`` names a ``stage`` (the default) or a ``sub_stage``.
 
     Returns:
         The span in seconds, or the reason there is none.
     """
-    items = payloads(tasks, stage, by)
+    items = payloads(tasks, group, by)
     if not items:
-        return gap(Status.NOT_COLLECTED, f"no payload recorded for {by} {stage}", "stage")
+        return gap(Status.NOT_COLLECTED, f"no payload recorded for {by} {group}", "stage")
     starts = [p.start for p in items]
     finishes = [p.finish for p in items if p.finish is not None]
     problem = one_clock(starts + finishes)
     if problem is not None:
         return gap(*problem, scope="stage")
     if not finishes:
-        return gap(Status.INCOMPLETE, f"no attempt of {by} {stage} finished its payload", "stage")
+        return gap(Status.INCOMPLETE, f"no attempt of {by} {group} finished its payload", "stage")
     span = replace(interval(min(starts, key=mono), max(finishes, key=mono)), scope="stage")
     unfinished = len(items) - len(finishes)
     if unfinished and span.status is Status.MEASURED:
