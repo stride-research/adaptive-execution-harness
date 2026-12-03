@@ -3,12 +3,13 @@
 One Handle per run, passed to every stage. It does two things:
 
 * ``handle.run(stage, *deps)`` registers a stage with AsyncFlow and calls it with the Handle.
-* ``handle.worker(name=..., key=...)`` decorates a stage's worker function. Calling the decorated
-  function runs it as an AsyncFlow task and records the call. One call, start to end::
+* ``handle.worker(stage=..., sub_stage=..., key=...)`` decorates a stage's worker function. Calling
+  the decorated function runs it as an AsyncFlow task and records the call. One call, start to end::
 
       await task_fold(1, 3, pre)
         parent: key(1, 3, pre) -> ("dock1", 3) -> attempt t-fold_oligomer-dock1-3-a1
-        parent: write created; submit to AsyncFlow labelled workflow_id=<attempt>
+        parent: write created (stage fold, sub_stage fold_oligomer); submit to AsyncFlow with
+                workflow_id=<attempt>
         child:  write payload_start; run task_fold(1, 3, pre); write payload_finish
         parent: write terminal; return the result
 
@@ -33,8 +34,8 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import re
 from collections.abc import Awaitable, Callable
-from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -58,7 +59,7 @@ Key = Callable[..., tuple[str, int]]
 
 
 def once(*args: Any, **kwargs: Any) -> tuple[str, int]:
-    """Key for a worker that is called once per run: its task is ``t-<name>-all-0``.
+    """Key for a worker that is called once per run: its task is ``t-<sub_stage>-all-0``.
 
     Passing it says so on purpose. If the worker is then called a second time, the run stops with
     a duplicate-task error instead of mislabelling the call.
@@ -72,9 +73,8 @@ def once(*args: Any, **kwargs: Any) -> tuple[str, int]:
 # How much of a failure's message a terminal keeps.
 _REASON_CHARS = 500
 
-# The pipeline stage being run. Each running stage has its own value, so stages running at the same
-# time do not see each other's name; a worker called outside any stage sees None.
-_current_stage: ContextVar[str | None] = ContextVar("aeh_current_stage", default=None)
+# Stage and sub-stage names use the id's charset: lowercase letters, digits and underscores.
+_NAME = re.compile(r"[a-z0-9_]+")
 
 
 def classify(exc: BaseException) -> FailureKind:
@@ -97,7 +97,7 @@ def classify(exc: BaseException) -> FailureKind:
     return FailureKind.SYSTEM
 
 
-def _make_remote(fn: AsyncFn, name: str, ctx: WorkerContext) -> AsyncFn:
+def _make_remote(fn: AsyncFn, sub_stage: str, ctx: WorkerContext) -> AsyncFn:
     """Build the remote version of a worker function: what runs, recorded, in the task's process.
 
     Module level on purpose: the wrapper can then hold only ``fn`` and ``ctx``, never the Handle
@@ -105,9 +105,9 @@ def _make_remote(fn: AsyncFn, name: str, ctx: WorkerContext) -> AsyncFn:
 
     Args:
         fn: The stage's worker function.
-        name: The worker's stage name. AsyncFlow reports a task's function name as its
+        sub_stage: The worker's name. AsyncFlow reports a task's function name as its
             ``executable``, so naming the function this way makes AsyncFlow's events and the
-            Handle's say the same ``kind``.
+            Handle's say the same ``sub_stage``.
         ctx: Plain settings the child needs.
 
     Returns:
@@ -118,7 +118,7 @@ def _make_remote(fn: AsyncFn, name: str, ctx: WorkerContext) -> AsyncFn:
     async def remote_fn(*args: Any, _aeh_attempt: str, **kwargs: Any) -> Any:
         return await run_payload(fn, args, kwargs, attempt=_aeh_attempt, ctx=ctx)
 
-    remote_fn.__name__ = name  # wraps copied fn's name; AsyncFlow reports this one
+    remote_fn.__name__ = sub_stage  # wraps copied fn's name; AsyncFlow reports this one
     return remote_fn
 
 
@@ -171,7 +171,7 @@ class Handle:
         self._task_ids: set[TaskId] = set()  # every task id handed out in this run
 
     # Stage files import nothing from AEH, so they reach ``once`` through the Handle they receive:
-    # ``@handle.worker(name="export_af3_jobs", key=handle.once)``.
+    # ``@handle.worker(stage="export", sub_stage="export_af3_jobs", key=handle.once)``.
     once = staticmethod(once)
 
     def run(self, stage: AsyncFn, *deps: Any) -> Any:
@@ -206,7 +206,6 @@ class Handle:
 
         @functools.wraps(stage)
         async def observed(handle: Handle, *deps: Any) -> Any:
-            token = _current_stage.set(stage.__name__)  # workers called below record this name
             self._emit_stage(stage.__name__, "start", {})
             outcome = Outcome.FAILED
             try:
@@ -218,7 +217,6 @@ class Handle:
                 raise
             finally:
                 self._emit_stage(stage.__name__, "end", {"outcome": outcome.value})
-                _current_stage.reset(token)
 
         return observed
 
@@ -236,14 +234,15 @@ class Handle:
             event_type=ObservationEvent.STAGE_EVENT,
             source=Source.HANDLE,
             stamp=stamp(),
-            kind=stage,
-            attrs={"stage": stage, "phase": phase, **attrs},
+            stage=stage,
+            attrs={"phase": phase, **attrs},
         )
 
     def worker(  # layer 1: receives the settings
         self,
         *,
-        name: str,
+        stage: str,
+        sub_stage: str,
         resource: str = "cpu",
         description: str = "",
         key: Key,
@@ -256,13 +255,16 @@ class Handle:
             def fold_id(dock_index, list_index, pre):  # same arguments as task_fold
                 return f"dock{dock_index}", list_index
 
-            @handle.worker(name="fold_oligomer", resource="gpu", key=fold_id)
+            @handle.worker(stage="fold", sub_stage="fold_oligomer", resource="gpu", key=fold_id)
             async def task_fold(dock_index, list_index, pre): ...
 
             await task_fold(1, 3, pre)   # task t-fold_oligomer-dock1-3
 
         Args:
-            name: The stage name in task ids, lowercase letters, digits and underscores.
+            stage: The pipeline stage the worker belongs to (``dock``): the stage function that
+                calls it. Lowercase letters, digits and underscores.
+            sub_stage: The worker's name (``prescore``), which is what task ids carry. Same
+                charset. A stage with a single worker may repeat its own name here.
             resource: ``cpu`` or ``gpu``, recorded on ``created``.
             description: What the worker does; documentation for readers, not recorded.
             key: Required. Receives the call's arguments and returns ``(scope, n)``: the candidate
@@ -274,14 +276,17 @@ class Handle:
             The decorator.
 
         Raises:
-            pydantic.ValidationError: If ``name`` is not a valid stage name.
+            ValueError: If ``stage`` is not a valid name.
+            pydantic.ValidationError: If ``sub_stage`` is not a valid name.
         """
-        TaskId.build(name, "all", 0)  # reject a bad name now, not at the first call
+        if _NAME.fullmatch(stage) is None:
+            raise ValueError(f"stage must be lowercase letters, digits and underscores: {stage!r}")
+        TaskId.build(sub_stage, "all", 0)  # reject a bad name now, not at the first call
 
         def decorate(fn: AsyncFn) -> AsyncFn:  # layer 2: receives the function
             # a) Build the function the Dragon child will run: fn, plus the child-side recording
             #    (restore sys.path, payload_start, fn, payload_finish). Nothing runs yet.
-            remote_fn = _make_remote(fn, name, self._ctx)
+            remote_fn = _make_remote(fn, sub_stage, self._ctx)
             # b) Register it with AsyncFlow, the same as writing @flow.function_task(...) above it.
             #    Calling af_task(...) later submits it to the backend and returns a future.
             af_task = self._flow.function_task(**asyncflow_kwargs)(remote_fn)
@@ -290,16 +295,17 @@ class Handle:
                 fn
             )  # layer 3: calls the function w some arguments and does something else
             async def stand_in(*args: Any, **kwargs: Any) -> Any:
-                return await self._call(af_task, name, resource, key, args, kwargs)
+                return await self._call(af_task, stage, sub_stage, resource, key, args, kwargs)
 
-            return stand_in  # the stage's name for the function now points here
+            return stand_in  # the stage code's name for the function now points here
 
         return decorate
 
     async def _call(
         self,
         af_task: AsyncFn,
-        name: str,
+        stage: str,
+        sub_stage: str,
         resource: str,
         key: Key,
         args: tuple[Any, ...],
@@ -309,7 +315,8 @@ class Handle:
 
         Args:
             af_task: The registered AsyncFlow task.
-            name: The worker's stage name.
+            stage: The pipeline stage the worker belongs to.
+            sub_stage: The worker's name.
             resource: ``cpu`` or ``gpu``.
             key: The worker's key.
             args: The call's positional arguments.
@@ -324,10 +331,8 @@ class Handle:
         """
         # 1. Name the task from the call's data, and claim the id for this run.
         scope, n = key(*args, **kwargs)
-        attempt = self._open(TaskId.build(name, scope, n))
-        self._emit(
-            TaskEvent.CREATED, attempt, name, {"resource": resource, "stage": _current_stage.get()}
-        )
+        attempt = self._open(TaskId.build(sub_stage, scope, n))
+        self._emit(TaskEvent.CREATED, attempt, stage, {"resource": resource})
 
         # 2. Run it. The label makes AsyncFlow stamp the attempt id on all its events for it;
         #    _aeh_attempt tells the child which attempt it is running.
@@ -335,7 +340,7 @@ class Handle:
         try:
             result = await af_task(*args, workflow_id=label, _aeh_attempt=label, **kwargs)
         except asyncio.CancelledError:
-            self._emit(TaskEvent.TERMINAL, attempt, name, {"outcome": Outcome.CANCELLED.value})
+            self._emit(TaskEvent.TERMINAL, attempt, stage, {"outcome": Outcome.CANCELLED.value})
             raise
         except Exception as exc:
             failed: dict[str, AttrValue] = {
@@ -343,12 +348,12 @@ class Handle:
                 "failure_kind": classify(exc).value,
                 "reason": str(exc)[:_REASON_CHARS],
             }
-            self._emit(TaskEvent.TERMINAL, attempt, name, failed)
+            self._emit(TaskEvent.TERMINAL, attempt, stage, failed)
             raise
 
         # 3. The result is back in the parent. (No result_available: it means "validated and
         #    ready to release to the controller", a step only the Coordinator has, in H and D.)
-        self._emit(TaskEvent.TERMINAL, attempt, name, {"outcome": Outcome.COMPLETED.value})
+        self._emit(TaskEvent.TERMINAL, attempt, stage, {"outcome": Outcome.COMPLETED.value})
         return result
 
     def _open(self, task: TaskId) -> AttemptId:
@@ -371,14 +376,14 @@ class Handle:
         return AttemptId(task=task, k=1)
 
     def _emit(
-        self, etype: TaskEvent, attempt: AttemptId, kind: str, attrs: dict[str, AttrValue]
+        self, etype: TaskEvent, attempt: AttemptId, stage: str, attrs: dict[str, AttrValue]
     ) -> None:
         """Write one of the parent's events. The Emitter and ``stamp`` fill the other fields.
 
         Args:
             etype: The lifecycle point.
             attempt: The attempt it belongs to.
-            kind: The worker's stage name.
+            stage: The pipeline stage the task belongs to; the sub-stage is in the attempt's id.
             attrs: Details for this point.
         """
         if not self._observe:
@@ -389,6 +394,7 @@ class Handle:
             stamp=stamp(),
             task_id=str(attempt.task),
             attempt_id=str(attempt),
-            kind=kind,
+            stage=stage,
+            sub_stage=attempt.task.sub_stage,
             attrs=attrs,
         )

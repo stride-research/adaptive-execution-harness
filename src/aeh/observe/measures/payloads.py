@@ -11,8 +11,8 @@ from aeh.observe.state.task import Task
 
 
 def stage_of(task: Task) -> str:
-    """The stage a task counts under: its pipeline stage, or its worker's name if none recorded."""
-    return task.pipeline_stage or task.stage
+    """The stage a task counts under: its pipeline stage, or its sub-stage if none was recorded."""
+    return task.stage or task.sub_stage
 
 
 class Payload(NamedTuple):

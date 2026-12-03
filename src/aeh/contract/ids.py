@@ -19,28 +19,29 @@ _ATTEMPT_RE = re.compile(r"^(t-.+)-a(\d+)$")
 
 @dataclass(frozen=True, order=True, config=_STRICT)
 class TaskId:
-    """Logical task identity, ``t-{stage}-{scope}-{n}``.
+    """Logical task identity, ``t-{sub_stage}-{scope}-{n}``.
 
-    ``order=True`` compares fields in declaration order: stage and scope as text, ``n`` as a
+    ``order=True`` compares fields in declaration order: sub-stage and scope as text, ``n`` as a
     number.
 
     Attributes:
-        stage: Pipeline stage, lowercase letters, digits and underscores.
+        sub_stage: The part of a pipeline stage the task belongs to, which is the worker's name
+            (``prescore`` in the ``dock`` stage). Lowercase letters, digits and underscores.
         scope: The candidate (e.g. ``dock1``), or ``all`` for a task about the whole run; same
-            charset as ``stage``.
+            charset as ``sub_stage``.
         n: Index taken from the data (sequence or chunk position), never completion order.
     """
 
-    stage: Slug
+    sub_stage: Slug
     scope: Slug
     n: Annotated[int, Field(ge=0)]
 
     @classmethod
-    def build(cls, stage: str, scope: str, n: int) -> TaskId:
+    def build(cls, sub_stage: str, scope: str, n: int) -> TaskId:
         """Build a validated task id.
 
         Args:
-            stage: Pipeline stage name.
+            sub_stage: The worker's name.
             scope: Candidate or scope name.
             n: Non-negative index from the data.
 
@@ -50,7 +51,7 @@ class TaskId:
         Raises:
             pydantic.ValidationError: If a field breaks its charset or range.
         """
-        return cls(stage=stage, scope=scope, n=n)
+        return cls(sub_stage=sub_stage, scope=scope, n=n)
 
     @classmethod
     def parse(cls, text: str) -> TaskId:
@@ -68,10 +69,10 @@ class TaskId:
         match = _TASK_RE.match(text)
         if match is None:
             raise ValueError(f"not a task id: {text!r}")
-        return cls(stage=match[1], scope=match[2], n=int(match[3]))
+        return cls(sub_stage=match[1], scope=match[2], n=int(match[3]))
 
     def __str__(self) -> str:
-        return f"t-{self.stage}-{self.scope}-{self.n}"
+        return f"t-{self.sub_stage}-{self.scope}-{self.n}"
 
 
 @dataclass(frozen=True, order=True, config=_STRICT)

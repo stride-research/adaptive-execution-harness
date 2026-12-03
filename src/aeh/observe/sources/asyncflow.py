@@ -43,8 +43,8 @@ _MAP: dict[str, tuple[EventType, dict[str, AttrValue]]] = {
     "ResourceUpdate": (ObservationEvent.RESOURCE_SAMPLE, {}),
 }
 
-# Key in the source's ``attributes`` that names the task's stage or function. It becomes ``kind``.
-_KIND_KEY = "executable"
+# Key in the source's ``attributes`` that names the task's function. It becomes ``sub_stage``.
+_SUB_STAGE_KEY = "executable"
 
 # Key in the source's ``attributes`` holding the call's label. The Handle sets it to the attempt id.
 _LABEL_KEY = "asyncflow.workflow_id"
@@ -99,7 +99,7 @@ def _passthrough(ev: Any) -> dict[str, AttrValue]:
     """Collect every source field that has no envelope slot.
 
     Top-level fields (``duration_seconds``, ``cpu_percent``, ...) and the entries of the source's
-    ``attributes`` dict both become ``af.*`` keys, except the one that becomes ``kind``. Fields
+    ``attributes`` dict both become ``af.*`` keys, except the one that becomes ``sub_stage``. Fields
     whose value is None are left out.
 
     Args:
@@ -115,12 +115,12 @@ def _passthrough(ev: Any) -> dict[str, AttrValue]:
     source_attrs = getattr(ev, "attributes", None)
     if isinstance(source_attrs, dict):
         for name, value in source_attrs.items():
-            if value is not None and name != _KIND_KEY:
+            if value is not None and name != _SUB_STAGE_KEY:
                 out[_key(str(name))] = _attr(value)
     return out
 
 
-def _kind(ev: Any) -> str | None:
+def _sub_stage(ev: Any) -> str | None:
     """Read the task's stage or function name from a source event.
 
     Args:
@@ -132,7 +132,7 @@ def _kind(ev: Any) -> str | None:
     source_attrs = getattr(ev, "attributes", None)
     if not isinstance(source_attrs, dict):
         return None
-    name = source_attrs.get(_KIND_KEY)
+    name = source_attrs.get(_SUB_STAGE_KEY)
     return name if isinstance(name, str) and name else None
 
 
@@ -166,7 +166,7 @@ class AsyncFlowBridge:
 
     AsyncFlow gives wall-clock time only, so ``clock_id`` and ``t_mono`` stay None and ``t_utc``
     is the event's own time; the receipt time goes to ``t_received``. ``task_id`` is AsyncFlow's
-    uid, ``attempt_id`` the AEH attempt from the call's label, and ``kind`` the function name
+    uid, ``attempt_id`` the AEH attempt from the call's label, and ``sub_stage`` the function name
     AsyncFlow reports as ``executable``.
     """
 
@@ -208,7 +208,7 @@ class AsyncFlowBridge:
             attempt_id=_attempt_id(ev),
             backend=ev.backend,
             node=ev.node_id,
-            kind=_kind(ev),
+            sub_stage=_sub_stage(ev),
             attrs=attrs,
         )
 

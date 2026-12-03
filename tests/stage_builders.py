@@ -40,7 +40,7 @@ def worker_point(
 
 
 def task_of(
-    stage: str,
+    sub_stage: str,
     n: int,
     *payloads: tuple[float, float | None],
     final: str = "completed",
@@ -54,11 +54,19 @@ def task_of(
     pipeline stage the Handle recorded on ``created``. ``over`` overrides fields of every event
     (for example ``clock_id``).
     """
-    tid = TaskId.build(stage, "dock1", n)
+    tid = TaskId.build(sub_stage, "dock1", n)
     task = Task(tid)
-    created_attrs = {} if pipeline is None else {"stage": pipeline}
     task.apply(
-        worker_point(tid, 1, TaskEvent.CREATED, -1, Source.HANDLE, attrs=created_attrs, **over)
+        worker_point(
+            tid,
+            1,
+            TaskEvent.CREATED,
+            -1,
+            Source.HANDLE,
+            stage=pipeline,
+            sub_stage=sub_stage,
+            **over,
+        )
     )
     for k, (start, finish) in enumerate(payloads, start=1):
         task.apply(worker_point(tid, k, TaskEvent.PAYLOAD_START, start, Source.WORKER, **over))

@@ -52,7 +52,8 @@ class Emitter:
         attempt_id: str | None = None,
         backend: str | None = None,
         node: str | None = None,
-        kind: str | None = None,
+        stage: str | None = None,
+        sub_stage: str | None = None,
         attrs: dict[str, AttrValue] | None = None,
     ) -> Event:
         """Build one event, give it the next number, and write it.
@@ -69,7 +70,8 @@ class Emitter:
             attempt_id: Which try of that task.
             backend: Execution backend it concerns.
             node: Node it concerns.
-            kind: Stage or function name.
+            stage: The pipeline stage the event is about.
+            sub_stage: The worker's name, for a task event.
             attrs: Writer-specific details.
 
         Returns:
@@ -93,7 +95,8 @@ class Emitter:
                 attempt_id=attempt_id,
                 backend=backend,
                 node=node,
-                kind=kind,
+                stage=stage,
+                sub_stage=sub_stage,
                 attrs=attrs or {},
             )
             self._next += 1  # only after the event validated, so a rejected one leaves no gap

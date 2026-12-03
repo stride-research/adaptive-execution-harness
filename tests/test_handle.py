@@ -105,7 +105,7 @@ def fold_id(dock_index: int, list_index: int, pre: dict[str, str]) -> tuple[str,
 def test_a_call_is_named_from_its_data_and_fully_observed(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow())
 
-    @run.handle.worker(name="fold_oligomer", resource="gpu", key=fold_id)
+    @run.handle.worker(stage="fold", sub_stage="fold_oligomer", resource="gpu", key=fold_id)
     async def task_fold(dock_index: int, list_index: int, pre: dict[str, str]) -> str:
         return f"folded {pre['seq']}"
 
@@ -125,7 +125,9 @@ def test_a_call_is_named_from_its_data_and_fully_observed(tmp_path: Path) -> Non
         T.TERMINAL,
     ]
     assert attempt.outcome is Outcome.COMPLETED
-    assert attempt.aeh_lifecycle[T.CREATED].attrs == {"resource": "gpu", "stage": None}
+    created = attempt.aeh_lifecycle[T.CREATED]
+    assert created.attrs == {"resource": "gpu"}
+    assert (created.stage, created.sub_stage) == ("fold", "fold_oligomer")
     finish = attempt.aeh_lifecycle[T.PAYLOAD_FINISH].attrs
     assert finish["raised"] is None
     assert {
@@ -142,7 +144,7 @@ def test_asyncflow_sees_the_worker_name_not_the_python_function_name(tmp_path: P
     # AsyncFlow reports fn.__name__ as the task's `executable`, which becomes `kind`.
     run = Run(tmp_path, FakeFlow())
 
-    @run.handle.worker(name="fold_oligomer", key=once)
+    @run.handle.worker(stage="fold", sub_stage="fold_oligomer", key=once)
     async def task_fold() -> None:
         return None
 
@@ -152,7 +154,7 @@ def test_asyncflow_sees_the_worker_name_not_the_python_function_name(tmp_path: P
 def test_once_names_a_worker_called_once_per_run(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow())
 
-    @run.handle.worker(name="dock_setup", key=once)
+    @run.handle.worker(stage="dock", sub_stage="dock_setup", key=once)
     async def task_dock_setup() -> int:
         return 3
 
@@ -164,7 +166,7 @@ def test_once_is_reachable_from_the_handle(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow())
     assert run.handle.once() == ("all", 0)
 
-    @run.handle.worker(name="dock_setup", key=run.handle.once)
+    @run.handle.worker(stage="dock", sub_stage="dock_setup", key=run.handle.once)
     async def task_dock_setup() -> int:
         return 1
 
@@ -175,13 +177,13 @@ def test_once_is_reachable_from_the_handle(tmp_path: Path) -> None:
 def test_a_worker_without_a_key_is_refused_at_registration(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow())
     with pytest.raises(TypeError):
-        run.handle.worker(name="dock_setup")  # type: ignore[call-arg]
+        run.handle.worker(stage="dock", sub_stage="dock_setup")  # type: ignore[call-arg]
 
 
 def test_same_key_twice_is_refused(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow())
 
-    @run.handle.worker(name="prescore", key=once)
+    @run.handle.worker(stage="dock", sub_stage="prescore", key=once)
     async def task_prescore(chunk: list[int]) -> int:
         return len(chunk)
 
@@ -196,13 +198,13 @@ def test_same_key_twice_is_refused(tmp_path: Path) -> None:
 def test_bad_worker_name_is_refused_at_registration(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow())
     with pytest.raises(ValidationError):
-        run.handle.worker(name="Fold-Oligomer", key=once)
+        run.handle.worker(stage="fold", sub_stage="Fold-Oligomer", key=once)
 
 
 def test_payload_error_is_a_stage_error(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow())
 
-    @run.handle.worker(name="score_with_rosetta", key=fold_id)
+    @run.handle.worker(stage="rosetta", sub_stage="score_with_rosetta", key=fold_id)
     async def task_rosetta(dock_index: int, list_index: int, pre: dict[str, str]) -> None:
         raise ValueError("bad PDB")
 
@@ -218,7 +220,7 @@ def test_payload_error_is_a_stage_error(tmp_path: Path) -> None:
 def test_payload_error_returned_as_text_is_still_a_stage_error(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow(as_text=True))
 
-    @run.handle.worker(name="design_interface", key=once)
+    @run.handle.worker(stage="design", sub_stage="design_interface", key=once)
     async def task_design() -> None:
         raise KeyError("chain B")
 
@@ -231,7 +233,7 @@ def test_payload_error_returned_as_text_is_still_a_stage_error(tmp_path: Path) -
 def test_worker_lost_before_the_payload_is_a_system_failure(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow(fail=RuntimeError("worker lost")))
 
-    @run.handle.worker(name="fold_oligomer", key=fold_id)
+    @run.handle.worker(stage="fold", sub_stage="fold_oligomer", key=fold_id)
     async def task_fold(dock_index: int, list_index: int, pre: dict[str, str]) -> None:
         raise AssertionError("never runs")
 
@@ -246,7 +248,7 @@ def test_worker_lost_before_the_payload_is_a_system_failure(tmp_path: Path) -> N
 def test_cancelled_call_ends_cancelled(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow(fail=asyncio.CancelledError()))
 
-    @run.handle.worker(name="export_af3_jobs", key=once)
+    @run.handle.worker(stage="export", sub_stage="export_af3_jobs", key=once)
     async def task_export() -> None:
         return None
 
@@ -279,7 +281,7 @@ def test_the_worker_closure_carries_plain_data_only(tmp_path: Path) -> None:
     # The function shipped to a Dragon child must not capture the Handle or the engine.
     run = Run(tmp_path, FakeFlow())
 
-    @run.handle.worker(name="dock_setup", key=once)
+    @run.handle.worker(stage="dock", sub_stage="dock_setup", key=once)
     async def task_dock_setup() -> None:
         return None
 
@@ -299,7 +301,7 @@ def test_run_registers_the_stage_as_a_block(tmp_path: Path) -> None:
 
 def stage_events(events: list[Event]) -> list[tuple[str, str, str | None]]:
     return [
-        (str(e.attrs["stage"]), str(e.attrs["phase"]), e.attrs.get("outcome"))  # type: ignore[misc]
+        (str(e.stage), str(e.attrs["phase"]), e.attrs.get("outcome"))  # type: ignore[misc]
         for e in events
         if e.event_type is ObservationEvent.STAGE_EVENT
     ]
@@ -371,11 +373,11 @@ def run_a_pipeline(tmp_path: Path, observe: bool) -> tuple[Run, list[str]]:
     """Two stages with fan-out workers and a once-per-run worker."""
     run = Run(tmp_path, FakeFlow(), observe=observe)
 
-    @run.handle.worker(name="fold_oligomer", key=fold_id)
+    @run.handle.worker(stage="fold", sub_stage="fold_oligomer", key=fold_id)
     async def task_fold(dock_index: int, list_index: int, pre: dict[str, str]) -> str:
         return f"{dock_index}.{list_index}:{pre['seq']}"
 
-    @run.handle.worker(name="export_af3_jobs", key=once)
+    @run.handle.worker(stage="export", sub_stage="export_af3_jobs", key=once)
     async def task_export(folded: list[str]) -> int:
         return len(folded)
 
@@ -416,7 +418,7 @@ def test_observation_off_executes_exactly_the_same_calls(tmp_path: Path) -> None
 def test_with_observation_off_a_payload_error_passes_through_unwrapped(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow(), observe=False)
 
-    @run.handle.worker(name="score_with_rosetta", key=fold_id)
+    @run.handle.worker(stage="rosetta", sub_stage="score_with_rosetta", key=fold_id)
     async def task_rosetta(dock_index: int, list_index: int, pre: dict[str, str]) -> None:
         raise ValueError("bad PDB")
 
@@ -429,7 +431,7 @@ def test_with_observation_off_a_payload_error_passes_through_unwrapped(tmp_path:
 def test_with_observation_off_the_duplicate_check_still_applies(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow(), observe=False)
 
-    @run.handle.worker(name="prescore", key=once)
+    @run.handle.worker(stage="dock", sub_stage="prescore", key=once)
     async def task_prescore(chunk: list[int]) -> int:
         return len(chunk)
 
@@ -441,72 +443,59 @@ def test_with_observation_off_the_duplicate_check_still_applies(tmp_path: Path) 
         asyncio.run(stage())
 
 
-def created_stages(run: Run) -> dict[str, Any]:
-    """The pipeline stage recorded on each task's created event, by task id."""
-    return {str(tid): task.pipeline_stage for tid, task in run.tasks().items()}
+def stage_pairs(run: Run) -> dict[str, tuple[str | None, str]]:
+    """Each task's (stage, sub_stage) as the rebuilt Task reports it, by task id."""
+    return {str(tid): (task.stage, task.sub_stage) for tid, task in run.tasks().items()}
 
 
-def test_each_worker_call_records_the_pipeline_stage_it_ran_in(tmp_path: Path) -> None:
+def test_each_worker_declares_the_stage_it_belongs_to(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow())
 
-    @run.handle.worker(name="dock_setup", key=once)
+    @run.handle.worker(stage="dock", sub_stage="dock_setup", key=once)
     async def task_setup() -> int:
         return 1
 
-    @run.handle.worker(name="prescore", key=lambda n: ("all", n))
+    @run.handle.worker(stage="dock", sub_stage="prescore", key=lambda n: ("all", n))
     async def task_prescore(n: int) -> int:
         return n
 
-    async def dock(handle: Handle) -> None:
+    @run.handle.worker(stage="select", sub_stage="select_top_docks", key=once)
+    async def task_select() -> int:
+        return 2
+
+    async def pipeline() -> None:
         await task_setup()
         await asyncio.gather(task_prescore(0), task_prescore(1))
+        await task_select()
 
-    asyncio.run(run.handle.run(dock))
-    assert created_stages(run) == {
-        "t-dock_setup-all-0": "dock",
-        "t-prescore-all-0": "dock",
-        "t-prescore-all-1": "dock",
+    asyncio.run(pipeline())  # no handle.run: the stage comes from the registration, not the caller
+    assert stage_pairs(run) == {
+        "t-dock_setup-all-0": ("dock", "dock_setup"),
+        "t-prescore-all-0": ("dock", "prescore"),
+        "t-prescore-all-1": ("dock", "prescore"),
+        "t-select_top_docks-all-0": ("select", "select_top_docks"),
     }
 
 
-def test_stages_running_at_the_same_time_do_not_mix_their_names(tmp_path: Path) -> None:
+def test_every_event_of_a_task_carries_its_stage_and_sub_stage(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeFlow())
 
-    @run.handle.worker(name="fold_oligomer", key=lambda i: ("dock1", i))
-    async def task_fold(i: int) -> int:
-        await asyncio.sleep(0.01 * (i + 1))  # interleave the two stages
-        return i
-
-    @run.handle.worker(name="score_with_rosetta", key=lambda i: ("dock1", i))
-    async def task_rosetta(i: int) -> int:
-        await asyncio.sleep(0.01 * (i + 1))
-        return i
-
-    async def fold(handle: Handle) -> None:
-        await asyncio.gather(*[task_fold(i) for i in range(3)])
-
-    async def rosetta(handle: Handle) -> None:
-        await asyncio.gather(*[task_rosetta(i) for i in range(3)])
-
-    async def both() -> None:
-        await asyncio.gather(run.handle.run(fold), run.handle.run(rosetta))
-
-    asyncio.run(both())
-    stages = created_stages(run)
-    assert {k: v for k, v in stages.items() if "fold_oligomer" in k} == dict.fromkeys(
-        [f"t-fold_oligomer-dock1-{i}" for i in range(3)], "fold"
-    )
-    assert {k: v for k, v in stages.items() if "score_with_rosetta" in k} == dict.fromkeys(
-        [f"t-score_with_rosetta-dock1-{i}" for i in range(3)], "rosetta"
-    )
-
-
-def test_a_worker_called_outside_any_stage_records_no_stage(tmp_path: Path) -> None:
-    run = Run(tmp_path, FakeFlow())
-
-    @run.handle.worker(name="dock_setup", key=once)
-    async def task_setup() -> int:
+    @run.handle.worker(stage="fold", sub_stage="fold_oligomer", key=once)
+    async def task_fold() -> int:
         return 1
 
-    asyncio.run(task_setup())
-    assert created_stages(run) == {"t-dock_setup-all-0": None}
+    asyncio.run(task_fold())
+    handle_events = [e for e in run.events() if e.source.value == "handle"]
+    assert {(e.stage, e.sub_stage) for e in handle_events} == {("fold", "fold_oligomer")}
+
+
+def test_a_stage_name_outside_the_id_charset_is_refused_at_registration(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+    with pytest.raises(ValueError, match="stage must be"):
+        run.handle.worker(stage="Dock-Stage", sub_stage="prescore", key=once)
+
+
+def test_a_worker_without_a_stage_is_refused_at_registration(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+    with pytest.raises(TypeError):
+        run.handle.worker(sub_stage="prescore", key=once)  # type: ignore[call-arg]

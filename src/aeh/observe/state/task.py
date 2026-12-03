@@ -115,20 +115,18 @@ class Task:
     attempts: dict[int, Attempt] = field(default_factory=dict)
 
     @property
-    def stage(self) -> str:
-        """The pipeline stage, from the task id."""
-        return self.id.stage
+    def sub_stage(self) -> str:
+        """The worker's name, from the task id (``prescore``)."""
+        return self.id.sub_stage
 
     @property
-    def pipeline_stage(self) -> str | None:
-        """The pipeline stage the task was called from, as the Handle recorded it on ``created``.
+    def stage(self) -> str | None:
+        """The pipeline stage the Handle recorded on ``created`` (``dock`` for ``prescore``).
 
-        Unlike ``stage`` (the worker's name), this is the stage of the pipeline: ``dock`` for the
-        workers ``dock_setup``, ``prescore`` and ``dock_oligomer``. None if none was recorded.
+        None if the ``created`` event is missing or carries none.
         """
         created = self.created
-        stage = None if created is None else created.attrs.get("stage")
-        return stage if isinstance(stage, str) else None
+        return None if created is None else created.stage
 
     @property
     def created(self) -> Event | None:

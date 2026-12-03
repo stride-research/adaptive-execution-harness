@@ -162,7 +162,9 @@ class Event:
             the call's label, or None when the call had none.
         backend: Execution backend the event concerns, when known.
         node: Node the event concerns, when known.
-        kind: What sort of task it is, i.e. the stage or function name (``fold``, ``dock``).
+        stage: The pipeline stage the event is about (``dock``, ``fold``); None when it has none.
+        sub_stage: The part of the stage a task event is about, i.e. the worker's name
+            (``prescore``, ``fold_oligomer``); None for events that are not about a task.
         attrs: Writer-specific details, as scalars or lists of scalars. Source fields keep their
             origin as a key prefix, e.g. ``af.`` for AsyncFlow.
     """
@@ -183,7 +185,8 @@ class Event:
     attempt_id: str | None = None
     backend: str | None = None
     node: str | None = None
-    kind: str | None = None
+    stage: str | None = None
+    sub_stage: str | None = None
     attrs: dict[str, AttrValue] = field(default_factory=dict)
 
     @model_validator(mode="after")

@@ -77,17 +77,17 @@ def test_frozen() -> None:
 
 
 @pytest.mark.parametrize(
-    ("stage", "scope", "n"),
+    ("sub_stage", "scope", "n"),
     [("Dock", "run", 1), ("dock", "a-b", 1), ("dock", "", 1), ("dock", "run", -1)],
 )
-def test_task_id_rejects_bad_fields(stage: str, scope: str, n: int) -> None:
+def test_task_id_rejects_bad_fields(sub_stage: str, scope: str, n: int) -> None:
     with pytest.raises(ValidationError):
-        TaskId.build(stage, scope, n)
+        TaskId.build(sub_stage, scope, n)
 
 
 def test_strict_int_rejects_string_index() -> None:
     with pytest.raises(ValidationError):
-        TaskId(stage="dock", scope="run", n="3")  # type: ignore[arg-type]
+        TaskId(sub_stage="dock", scope="run", n="3")  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("text", ["t-dock-03", "dock-run-1", "t-dock-run-x", "t-Dock-run-1", ""])

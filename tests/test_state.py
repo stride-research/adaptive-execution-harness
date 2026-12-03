@@ -87,7 +87,7 @@ def test_retry_after_a_system_failure_applies() -> None:
             terminal(Outcome.COMPLETED, A2),
         ]
     )
-    assert task.stage == "fold"
+    assert task.sub_stage == "fold"
     assert [a.outcome for a in task.attempts.values()] == [Outcome.FAILED, Outcome.COMPLETED]
     assert [a.failure_kind for a in task.attempts.values()] == [FailureKind.SYSTEM, None]
     assert T.PAYLOAD_FINISH not in task.attempts[1].aeh_lifecycle  # skipped points are allowed
