@@ -9,12 +9,21 @@ One attempt, with every point these functions use (times in seconds from the sta
     t=5.0   backend_started   AsyncFlow, wall clock
     t=5.0   payload_start     the worker, monotonic
     t=15.0  payload_finish    the worker, monotonic
-    t=15.2  terminal          the Handle, monotonic: the parent has the result
+    t=15.2  terminal          the Handle, monotonic: the attempt's recorded end
 
     pre_start_delay_s     = 5.0    backend_started - submitted
     payload_wall_s        = 10.0   payload_finish - payload_start
-    result_return_delay_s = 0.2    result in the parent - payload_finish
-    attempt_e2e_s         = 15.2   result in the parent - submitted   (= 5.0 + 10.0 + 0.2)
+    payload_to_terminal_s = 0.2    terminal - payload_finish          (every configuration)
+    time_to_terminal_s    = 15.2   terminal - submitted               (every configuration)
+
+H and D add the Coordinator's ``result_available`` (say at t=15.1, before the terminal), which
+gives the spec's two result metrics. In S and A they do not exist, so they are ``not_applicable``::
+
+    result_return_delay_s = 0.1    result_available - payload_finish
+    attempt_e2e_s         = 15.1   result_available - submitted
+
+A metric always has one definition: a name never changes meaning between configurations. Where a
+configuration cannot supply a metric, the reason says which metric to use instead.
 
 Which clock a value used is in ``basis``. Two worker events are exact (``monotonic``). Anything
 involving an AsyncFlow event falls back to wall time on the same host (``wall_clock``), because

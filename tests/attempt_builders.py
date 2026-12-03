@@ -59,15 +59,20 @@ def attempt_of(*events: Event) -> Attempt:
     return task.attempts[1]
 
 
-def spec_example(finish: float = 15.0) -> Attempt:
-    """Submitted 0, started 5, payload 5 to 15, result in the parent at ``finish``."""
-    return attempt_of(
+def spec_example(finish: float = 15.0, result_at: float | None = None) -> Attempt:
+    """Submitted 0, started 5, payload 5 to 15, the Handle's terminal at ``finish``.
+
+    ``result_at`` adds the Coordinator's ``result_available`` at that time (H and D).
+    """
+    points = [
         point("af", T.SUBMITTED, 0),
         point("af", T.BACKEND_STARTED, 5),
         point("worker", T.PAYLOAD_START, 5),
         point("worker", T.PAYLOAD_FINISH, 15),
-        completed(finish),
-    )
+    ]
+    if result_at is not None:
+        points.append(point("handle", T.RESULT_AVAILABLE, result_at))
+    return attempt_of(*points, completed(finish))
 
 
 def value(m: Measurement) -> tuple[Status, float | None, str | None]:

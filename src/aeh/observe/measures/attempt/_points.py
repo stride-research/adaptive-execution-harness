@@ -9,8 +9,8 @@ from aeh.observe.measures.intervals import interval
 from aeh.observe.measures.status import Measurement, Status
 from aeh.observe.state.task import Attempt
 
-# Configurations with no admission step: only the Coordinator admits, and only in H and D.
-NO_ADMISSION = frozenset({"S", "A"})
+# Configurations with no Coordinator, so no admission step and no result_available (H and D only).
+NO_COORDINATOR = frozenset({"S", "A"})
 
 
 def gap(status: Status, reason: str) -> Measurement:
@@ -38,34 +38,48 @@ def between(start: Event | None, end: Event | None, start_name: str, end_name: s
     return replace(interval(start, end), scope="attempt")
 
 
-def result_point(attempt: Attempt) -> Event | Measurement:
-    """The moment the parent had the attempt's result, or why there is none.
+def result_point(attempt: Attempt, config: str | None, see: str) -> Event | Measurement:
+    """The moment the parent had a validated result, or why there is none.
 
-    The Coordinator writes ``result_available`` in H and D, after validating the result. In S and
-    A there is no such step: the Handle's ``terminal`` with outcome ``completed`` is the moment the
-    parent has the result, so that is used.
+    This is the Coordinator's ``result_available``, written in H and D after it validates the
+    result. S and A have no such step, so the quantity does not exist there; ``see`` names the
+    metric that is defined in every configuration.
 
     Args:
         attempt: The attempt.
+        config: The run's configuration letter from the manifest, or None if unknown.
+        see: The always-defined metric to point to when the quantity does not exist.
 
     Returns:
-        The event, or a ``Measurement`` saying there is no result: ``not_applicable`` for a failed
-        or cancelled attempt, ``incomplete`` when no outcome was recorded.
+        The event, or a ``Measurement`` saying why there is none:
+
+        * ``not_applicable`` for a failed or cancelled attempt, and for S and A;
+        * ``incomplete`` for an attempt with no recorded outcome yet, in H and D;
+        * ``not_collected`` for a completed attempt in H, D or an unknown configuration whose
+          ``result_available`` was not recorded.
     """
     available = attempt.aeh_lifecycle.get(TaskEvent.RESULT_AVAILABLE)
     if available is not None:
         return available
     outcome = attempt.outcome
+    if outcome is not None and outcome is not Outcome.COMPLETED:
+        return gap(Status.NOT_APPLICABLE, f"no result: the attempt {outcome.value}; see {see}")
+    if config in NO_COORDINATOR:
+        return gap(
+            Status.NOT_APPLICABLE,
+            f"no result_available in S and A: only the Coordinator writes it; see {see}",
+        )
     if outcome is None:
-        return gap(Status.INCOMPLETE, "no result_available or terminal was recorded")
-    if outcome is not Outcome.COMPLETED:
-        return gap(Status.NOT_APPLICABLE, f"no result: the attempt {outcome.value}")
-    return attempt.aeh_lifecycle[TaskEvent.TERMINAL]
+        return gap(Status.INCOMPLETE, "the attempt has no recorded outcome yet")
+    return gap(
+        Status.NOT_COLLECTED,
+        f"no result_available recorded (configuration {config or 'unknown'}); see {see}",
+    )
 
 
 def admission_missing(config: str | None) -> Measurement:
     """Why an admission-based value is unavailable when no ``admitted`` event exists."""
-    if config in NO_ADMISSION:
+    if config in NO_COORDINATOR:
         return gap(
             Status.NOT_APPLICABLE, "no admission step in S and A: only the Coordinator admits"
         )
