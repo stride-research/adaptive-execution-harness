@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from aeh.observe.measures.payloads import mono, one_clock, payloads, unavailable
 from aeh.observe.measures.status import Measurement, Status
+from aeh.observe.measures.utils.gap import gap
+from aeh.observe.measures.utils.payloads import mono, one_clock, payloads
 from aeh.observe.state.task import Task
 
 
@@ -39,24 +40,22 @@ def worker_slot_occupancy(
         ``incomplete`` lower bound.
     """
     if slots is None or provisioned_s is None:
-        return unavailable(
-            Status.NOT_COLLECTED, "pool capacity or provisioning window unknown", "run"
-        )
+        return gap(Status.NOT_COLLECTED, "pool capacity or provisioning window unknown", "run")
     if slots <= 0 or provisioned_s <= 0:
-        return unavailable(
+        return gap(
             Status.INVALID, f"capacity {slots} slots for {provisioned_s} s is not positive", "run"
         )
     items = payloads(tasks)
     if not items:
-        return unavailable(Status.NOT_COLLECTED, "no payload recorded", "run")
-    bad = one_clock([e for p in items for e in (p.start, p.finish) if e is not None], "run")
-    if bad is not None:
-        return bad
+        return gap(Status.NOT_COLLECTED, "no payload recorded", "run")
+    problem = one_clock([e for p in items for e in (p.start, p.finish) if e is not None])
+    if problem is not None:
+        return gap(*problem, scope="run")
 
     occupied_s = sum((mono(p.finish) - mono(p.start)) / 1e9 for p in items if p.finish is not None)
     ratio = occupied_s / (slots * provisioned_s)
     if ratio > 1:
-        return unavailable(
+        return gap(
             Status.INVALID,
             f"{occupied_s} occupied slot-seconds exceed {slots * provisioned_s} provisioned",
             "run",

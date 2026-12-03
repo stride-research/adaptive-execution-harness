@@ -1,4 +1,4 @@
-"""Shared helpers for the attempt metrics: pick points off an attempt and say why one is missing."""
+"""Helpers for the attempt metrics: pick points off an attempt and say why one is missing."""
 
 from __future__ import annotations
 
@@ -7,15 +7,11 @@ from dataclasses import replace
 from aeh.observe.events.schema import Event, Outcome, TaskEvent
 from aeh.observe.measures.intervals import interval
 from aeh.observe.measures.status import Measurement, Status
+from aeh.observe.measures.utils.gap import gap
 from aeh.observe.state.task import Attempt
 
 # Configurations with no Coordinator, so no admission step and no result_available (H and D only).
 NO_COORDINATOR = frozenset({"S", "A"})
-
-
-def gap(status: Status, reason: str) -> Measurement:
-    """A value that is not available, scoped to the attempt."""
-    return Measurement(status, reason=reason, scope="attempt")
 
 
 def between(start: Event | None, end: Event | None, start_name: str, end_name: str) -> Measurement:
@@ -32,9 +28,13 @@ def between(start: Event | None, end: Event | None, start_name: str, end_name: s
         the interval between them (which may be ``invalid``), scoped to the attempt.
     """
     if start is None:
-        return gap(Status.NOT_COLLECTED, f"{start_name} was not recorded")
+        return gap(Status.NOT_COLLECTED, f"{start_name} was not recorded", scope="attempt")
     if end is None:
-        return gap(Status.INCOMPLETE, f"{end_name} was not recorded: the attempt never reached it")
+        return gap(
+            Status.INCOMPLETE,
+            f"{end_name} was not recorded: the attempt never reached it",
+            scope="attempt",
+        )
     return replace(interval(start, end), scope="attempt")
 
 
@@ -63,17 +63,23 @@ def result_point(attempt: Attempt, config: str | None, see: str) -> Event | Meas
         return available
     outcome = attempt.outcome
     if outcome is not None and outcome is not Outcome.COMPLETED:
-        return gap(Status.NOT_APPLICABLE, f"no result: the attempt {outcome.value}; see {see}")
+        return gap(
+            Status.NOT_APPLICABLE,
+            f"no result: the attempt {outcome.value}; see {see}",
+            scope="attempt",
+        )
     if config in NO_COORDINATOR:
         return gap(
             Status.NOT_APPLICABLE,
             f"no result_available in S and A: only the Coordinator writes it; see {see}",
+            scope="attempt",
         )
     if outcome is None:
-        return gap(Status.INCOMPLETE, "the attempt has no recorded outcome yet")
+        return gap(Status.INCOMPLETE, "the attempt has no recorded outcome yet", scope="attempt")
     return gap(
         Status.NOT_COLLECTED,
         f"no result_available recorded (configuration {config or 'unknown'}); see {see}",
+        scope="attempt",
     )
 
 
@@ -81,8 +87,12 @@ def admission_missing(config: str | None) -> Measurement:
     """Why an admission-based value is unavailable when no ``admitted`` event exists."""
     if config in NO_COORDINATOR:
         return gap(
-            Status.NOT_APPLICABLE, "no admission step in S and A: only the Coordinator admits"
+            Status.NOT_APPLICABLE,
+            "no admission step in S and A: only the Coordinator admits",
+            scope="attempt",
         )
     return gap(
-        Status.NOT_COLLECTED, f"no admitted event recorded (configuration {config or 'unknown'})"
+        Status.NOT_COLLECTED,
+        f"no admitted event recorded (configuration {config or 'unknown'})",
+        scope="attempt",
     )

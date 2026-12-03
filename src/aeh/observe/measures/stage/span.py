@@ -6,8 +6,9 @@ from collections.abc import Iterable
 from dataclasses import replace
 
 from aeh.observe.measures.intervals import interval
-from aeh.observe.measures.payloads import mono, one_clock, payloads, unavailable
 from aeh.observe.measures.status import Measurement, Status
+from aeh.observe.measures.utils.gap import gap
+from aeh.observe.measures.utils.payloads import mono, one_clock, payloads
 from aeh.observe.state.task import Task
 
 
@@ -35,16 +36,14 @@ def stage_execution_span_s(tasks: Iterable[Task], stage: str) -> Measurement:
     """
     items = payloads(tasks, stage)
     if not items:
-        return unavailable(Status.NOT_COLLECTED, f"no payload recorded for stage {stage}", "stage")
+        return gap(Status.NOT_COLLECTED, f"no payload recorded for stage {stage}", "stage")
     starts = [p.start for p in items]
     finishes = [p.finish for p in items if p.finish is not None]
-    bad = one_clock(starts + finishes, "stage")
-    if bad is not None:
-        return bad
+    problem = one_clock(starts + finishes)
+    if problem is not None:
+        return gap(*problem, scope="stage")
     if not finishes:
-        return unavailable(
-            Status.INCOMPLETE, f"no attempt of stage {stage} finished its payload", "stage"
-        )
+        return gap(Status.INCOMPLETE, f"no attempt of stage {stage} finished its payload", "stage")
     span = replace(interval(min(starts, key=mono), max(finishes, key=mono)), scope="stage")
     unfinished = len(items) - len(finishes)
     if unfinished and span.status is Status.MEASURED:

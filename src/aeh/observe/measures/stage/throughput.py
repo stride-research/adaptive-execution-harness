@@ -8,8 +8,9 @@ from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
 from aeh.observe.events.schema import Outcome
-from aeh.observe.measures.payloads import stage_of, unavailable
 from aeh.observe.measures.status import Measurement, Status
+from aeh.observe.measures.utils.gap import gap
+from aeh.observe.measures.utils.payloads import stage_of
 from aeh.observe.state.task import Task
 
 
@@ -98,15 +99,15 @@ def throughput_per_s(tasks: Iterable[Task], stage: str, window: Measurement) -> 
     """
     counts = evaluation_counts(tasks, stage)
     if counts.evaluations == 0:
-        return unavailable(Status.NOT_COLLECTED, f"no tasks for stage {stage}", "stage")
+        return gap(Status.NOT_COLLECTED, f"no tasks for stage {stage}", "stage")
     if window.status is not Status.MEASURED or window.value is None:
-        return unavailable(
+        return gap(
             window.status,
             f"the window is unavailable: {window.reason or window.status.value}",
             "stage",
         )
     if window.value <= 0:
-        return unavailable(Status.INVALID, f"the window is {window.value} s", "stage")
+        return gap(Status.INVALID, f"the window is {window.value} s", "stage")
     return Measurement(
         Status.MEASURED,
         counts.completed / window.value,

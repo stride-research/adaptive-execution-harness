@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable
 
-from aeh.observe.measures.payloads import mono, one_clock, payloads, unavailable
 from aeh.observe.measures.status import Measurement, Status
+from aeh.observe.measures.utils.gap import gap
+from aeh.observe.measures.utils.payloads import mono, one_clock, payloads
 from aeh.observe.state.task import Task
 
 
@@ -33,11 +34,11 @@ def cross_stage_overlap_s(tasks: Iterable[Task]) -> Measurement:
     """
     items = payloads(tasks)
     if not items:
-        return unavailable(Status.NOT_COLLECTED, "no payload recorded", "run")
+        return gap(Status.NOT_COLLECTED, "no payload recorded", "run")
     events = [e for p in items for e in (p.start, p.finish) if e is not None]
-    bad = one_clock(events, "run")
-    if bad is not None:
-        return bad
+    problem = one_clock(events)
+    if problem is not None:
+        return gap(*problem, scope="run")
 
     edges: list[tuple[int, int, str]] = []  # (time, +1 start / -1 finish, stage)
     for p in items:
@@ -59,5 +60,5 @@ def cross_stage_overlap_s(tasks: Iterable[Task]) -> Measurement:
     unfinished = sum(1 for p in items if p.finish is None)
     if unfinished:
         reason = f"{unfinished} of {len(items)} attempts never finished: a lower bound"
-        return unavailable(Status.INCOMPLETE, reason, "run", overlap_ns / 1e9 if edges else None)
+        return gap(Status.INCOMPLETE, reason, "run", overlap_ns / 1e9 if edges else None)
     return Measurement(Status.MEASURED, overlap_ns / 1e9, "s", basis="monotonic", scope="run")

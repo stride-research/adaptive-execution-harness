@@ -7,8 +7,8 @@ from dataclasses import replace
 
 from aeh.observe.events.schema import Event, RunEvent
 from aeh.observe.measures.intervals import interval
-from aeh.observe.measures.payloads import unavailable
 from aeh.observe.measures.status import Measurement, Status
+from aeh.observe.measures.utils.gap import gap
 
 
 def run_wall_s(events: Iterable[Event]) -> Measurement:
@@ -33,13 +33,11 @@ def run_wall_s(events: Iterable[Event]) -> Measurement:
     starts = [e for e in events if e.event_type is RunEvent.RUN_STARTED]
     ends = [e for e in events if e.event_type is RunEvent.RUN_ENDED]
     if len(starts) > 1 or len(ends) > 1:
-        return unavailable(
+        return gap(
             Status.INVALID, f"{len(starts)} run_started and {len(ends)} run_ended events", "run"
         )
     if not starts:
-        return unavailable(Status.NOT_COLLECTED, "run_started was not recorded", "run")
+        return gap(Status.NOT_COLLECTED, "run_started was not recorded", "run")
     if not ends:
-        return unavailable(
-            Status.INCOMPLETE, "run_ended was not recorded: the run never reached it", "run"
-        )
+        return gap(Status.INCOMPLETE, "run_ended was not recorded: the run never reached it", "run")
     return replace(interval(starts[0], ends[0]), scope="run")

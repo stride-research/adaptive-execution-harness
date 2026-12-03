@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from aeh.observe.measures.attempt.payload import payload_wall_s
-from aeh.observe.measures.payloads import stage_of, unavailable
 from aeh.observe.measures.status import Measurement, Status
+from aeh.observe.measures.utils.gap import gap
+from aeh.observe.measures.utils.payloads import stage_of
 from aeh.observe.state.task import Task
 
 
@@ -22,17 +23,15 @@ def _sum(parts: list[Measurement], what: str) -> Measurement:
         ``not_collected`` if none was recorded; else ``incomplete`` with the sum so far.
     """
     if any(p.status is Status.INVALID for p in parts):
-        return unavailable(
-            Status.INVALID, f"an attempt of {what} has an invalid payload time", "stage"
-        )
+        return gap(Status.INVALID, f"an attempt of {what} has an invalid payload time", "stage")
     seconds = [p.value for p in parts if p.status is Status.MEASURED and p.value is not None]
     total = float(sum(seconds))
     if len(seconds) == len(parts):
         return Measurement(Status.MEASURED, total, "s", basis="monotonic", scope="stage")
     if all(p.status is Status.NOT_COLLECTED for p in parts):
-        return unavailable(Status.NOT_COLLECTED, f"no payload recorded for {what}", "stage")
+        return gap(Status.NOT_COLLECTED, f"no payload recorded for {what}", "stage")
     missing = len(parts) - len(seconds)
-    return unavailable(
+    return gap(
         Status.INCOMPLETE,
         f"{missing} of {len(parts)} attempts of {what} have no complete payload time",
         "stage",
@@ -63,7 +62,7 @@ def stage_task_seconds(tasks: Iterable[Task], stage: str) -> Measurement:
     """
     mine = [t for t in tasks if stage_of(t) == stage]
     if not mine:
-        return unavailable(Status.NOT_COLLECTED, f"no tasks for stage {stage}", "stage")
+        return gap(Status.NOT_COLLECTED, f"no tasks for stage {stage}", "stage")
     return _sum([payload_wall_s(a) for t in mine for a in t.attempts.values()], f"stage {stage}")
 
 
@@ -89,7 +88,7 @@ def stage_retry_task_seconds(tasks: Iterable[Task], stage: str) -> Measurement:
     """
     mine = [t for t in tasks if stage_of(t) == stage]
     if not mine:
-        return unavailable(Status.NOT_COLLECTED, f"no tasks for stage {stage}", "stage")
+        return gap(Status.NOT_COLLECTED, f"no tasks for stage {stage}", "stage")
     retries = [payload_wall_s(a) for t in mine for k, a in t.attempts.items() if k >= 2]
     if not retries:
         return Measurement(Status.MEASURED, 0.0, "s", basis="monotonic", scope="stage")

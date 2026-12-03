@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Literal, NamedTuple
+from typing import NamedTuple
 
 from aeh.observe.events.schema import Event, TaskEvent
-from aeh.observe.measures.status import Measurement, Status
+from aeh.observe.measures.status import Status
 from aeh.observe.state.task import Task
 
 
@@ -48,34 +48,24 @@ def payloads(tasks: Iterable[Task], stage: str | None = None) -> list[Payload]:
     return out
 
 
-def unavailable(
-    status: Status, reason: str, scope: Literal["stage", "run"], value: float | None = None
-) -> Measurement:
-    """A value that is not plain ``measured``; a lower bound if ``value`` is given."""
-    if value is None:
-        return Measurement(status, reason=reason, scope=scope)
-    return Measurement(status, value, "s", reason, "monotonic", scope)
-
-
-def one_clock(events: Iterable[Event], scope: Literal["stage", "run"]) -> Measurement | None:
-    """Check that events can be compared: all on one monotonic clock.
+def one_clock(events: Iterable[Event]) -> tuple[Status, str] | None:
+    """Check that events can be subtracted from each other: all on one monotonic clock.
 
     Args:
         events: Payload events to compare.
-        scope: What the caller measures, for the returned value.
 
     Returns:
-        None if they share one clock; else why they cannot be compared (``not_collected`` if one
-        has no clock, ``invalid`` if they span several).
+        None if they share one clock; else the status and reason to report: ``not_collected``
+        if one has no clock, ``invalid`` if they span several. The caller builds the result with
+        its own scope.
     """
     clocks = {e.clock_id for e in events}
     if None in clocks:
-        return unavailable(Status.NOT_COLLECTED, "a payload event has no monotonic clock", scope)
+        return Status.NOT_COLLECTED, "a payload event has no monotonic clock"
     if len(clocks) > 1:
-        return unavailable(
+        return (
             Status.INVALID,
             f"payload events span {len(clocks)} clocks: {sorted(map(str, clocks))}",
-            scope,
         )
     return None
 

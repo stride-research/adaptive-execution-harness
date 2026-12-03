@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from aeh.observe.events.schema import TaskEvent
-from aeh.observe.measures.attempt._points import between, result_point
 from aeh.observe.measures.status import Measurement
+from aeh.observe.measures.utils.attempt_points import between, result_point
 from aeh.observe.state.task import Attempt
 
 
