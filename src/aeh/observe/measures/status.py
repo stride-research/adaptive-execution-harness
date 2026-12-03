@@ -35,6 +35,8 @@ class Measurement:
         basis: Which clock a duration was taken on: ``monotonic`` (exact) or ``wall_clock`` (a
             labelled fallback that NTP corrections can distort). None for values that are not
             durations.
+        scope: What the value covers: one ``attempt``, a ``stage`` or the whole ``run``. None
+            for a bare interval that no derivation has scoped yet.
     """
 
     status: Status
@@ -42,6 +44,7 @@ class Measurement:
     unit: str | None = None
     reason: str | None = None
     basis: Literal["monotonic", "wall_clock"] | None = None
+    scope: Literal["attempt", "stage", "run"] | None = None
 
     @model_validator(mode="after")
     def _check_rules(self) -> Self:
