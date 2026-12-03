@@ -34,6 +34,7 @@ from __future__ import annotations
 import asyncio
 import functools
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +71,10 @@ def once(*args: Any, **kwargs: Any) -> tuple[str, int]:
 
 # How much of a failure's message a terminal keeps.
 _REASON_CHARS = 500
+
+# The pipeline stage being run. Each running stage has its own value, so stages running at the same
+# time do not see each other's name; a worker called outside any stage sees None.
+_current_stage: ContextVar[str | None] = ContextVar("aeh_current_stage", default=None)
 
 
 def classify(exc: BaseException) -> FailureKind:
@@ -201,6 +206,7 @@ class Handle:
 
         @functools.wraps(stage)
         async def observed(handle: Handle, *deps: Any) -> Any:
+            token = _current_stage.set(stage.__name__)  # workers called below record this name
             self._emit_stage(stage.__name__, "start", {})
             outcome = Outcome.FAILED
             try:
@@ -212,6 +218,7 @@ class Handle:
                 raise
             finally:
                 self._emit_stage(stage.__name__, "end", {"outcome": outcome.value})
+                _current_stage.reset(token)
 
         return observed
 
@@ -318,7 +325,9 @@ class Handle:
         # 1. Name the task from the call's data, and claim the id for this run.
         scope, n = key(*args, **kwargs)
         attempt = self._open(TaskId.build(name, scope, n))
-        self._emit(TaskEvent.CREATED, attempt, name, {"resource": resource})
+        self._emit(
+            TaskEvent.CREATED, attempt, name, {"resource": resource, "stage": _current_stage.get()}
+        )
 
         # 2. Run it. The label makes AsyncFlow stamp the attempt id on all its events for it;
         #    _aeh_attempt tells the child which attempt it is running.

@@ -125,7 +125,7 @@ def test_a_call_is_named_from_its_data_and_fully_observed(tmp_path: Path) -> Non
         T.TERMINAL,
     ]
     assert attempt.outcome is Outcome.COMPLETED
-    assert attempt.aeh_lifecycle[T.CREATED].attrs == {"resource": "gpu"}
+    assert attempt.aeh_lifecycle[T.CREATED].attrs == {"resource": "gpu", "stage": None}
     finish = attempt.aeh_lifecycle[T.PAYLOAD_FINISH].attrs
     assert finish["raised"] is None
     assert {
@@ -439,3 +439,74 @@ def test_with_observation_off_the_duplicate_check_still_applies(tmp_path: Path) 
 
     with pytest.raises(ValueError, match="give the worker a key"):
         asyncio.run(stage())
+
+
+def created_stages(run: Run) -> dict[str, Any]:
+    """The pipeline stage recorded on each task's created event, by task id."""
+    return {str(tid): task.pipeline_stage for tid, task in run.tasks().items()}
+
+
+def test_each_worker_call_records_the_pipeline_stage_it_ran_in(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+
+    @run.handle.worker(name="dock_setup", key=once)
+    async def task_setup() -> int:
+        return 1
+
+    @run.handle.worker(name="prescore", key=lambda n: ("all", n))
+    async def task_prescore(n: int) -> int:
+        return n
+
+    async def dock(handle: Handle) -> None:
+        await task_setup()
+        await asyncio.gather(task_prescore(0), task_prescore(1))
+
+    asyncio.run(run.handle.run(dock))
+    assert created_stages(run) == {
+        "t-dock_setup-all-0": "dock",
+        "t-prescore-all-0": "dock",
+        "t-prescore-all-1": "dock",
+    }
+
+
+def test_stages_running_at_the_same_time_do_not_mix_their_names(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+
+    @run.handle.worker(name="fold_oligomer", key=lambda i: ("dock1", i))
+    async def task_fold(i: int) -> int:
+        await asyncio.sleep(0.01 * (i + 1))  # interleave the two stages
+        return i
+
+    @run.handle.worker(name="score_with_rosetta", key=lambda i: ("dock1", i))
+    async def task_rosetta(i: int) -> int:
+        await asyncio.sleep(0.01 * (i + 1))
+        return i
+
+    async def fold(handle: Handle) -> None:
+        await asyncio.gather(*[task_fold(i) for i in range(3)])
+
+    async def rosetta(handle: Handle) -> None:
+        await asyncio.gather(*[task_rosetta(i) for i in range(3)])
+
+    async def both() -> None:
+        await asyncio.gather(run.handle.run(fold), run.handle.run(rosetta))
+
+    asyncio.run(both())
+    stages = created_stages(run)
+    assert {k: v for k, v in stages.items() if "fold_oligomer" in k} == dict.fromkeys(
+        [f"t-fold_oligomer-dock1-{i}" for i in range(3)], "fold"
+    )
+    assert {k: v for k, v in stages.items() if "score_with_rosetta" in k} == dict.fromkeys(
+        [f"t-score_with_rosetta-dock1-{i}" for i in range(3)], "rosetta"
+    )
+
+
+def test_a_worker_called_outside_any_stage_records_no_stage(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeFlow())
+
+    @run.handle.worker(name="dock_setup", key=once)
+    async def task_setup() -> int:
+        return 1
+
+    asyncio.run(task_setup())
+    assert created_stages(run) == {"t-dock_setup-all-0": None}

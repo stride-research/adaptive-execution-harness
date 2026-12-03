@@ -8,7 +8,7 @@ from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
 from aeh.observe.events.schema import Outcome
-from aeh.observe.measures.payloads import unavailable
+from aeh.observe.measures.payloads import stage_of, unavailable
 from aeh.observe.measures.status import Measurement, Status
 from aeh.observe.state.task import Task
 
@@ -50,12 +50,12 @@ def evaluation_counts(tasks: Iterable[Task], stage: str) -> EvaluationCounts:
 
     Args:
         tasks: The run's tasks.
-        stage: The stage name from the task id, e.g. ``fold_oligomer``.
+        stage: The pipeline stage, e.g. ``fold`` (or the worker name if none was recorded).
 
     Returns:
         The counts; zero evaluations for a stage with no tasks.
     """
-    mine = [t for t in tasks if t.stage == stage]
+    mine = [t for t in tasks if stage_of(t) == stage]
     completed = failed = cancelled = unfinished = attempts = failed_attempts = 0
     for task in mine:
         outcomes = [a.outcome for _, a in sorted(task.attempts.items())]
@@ -90,7 +90,7 @@ def throughput_per_s(tasks: Iterable[Task], stage: str, window: Measurement) -> 
 
     Args:
         tasks: The run's tasks.
-        stage: The stage name from the task id.
+        stage: The pipeline stage (or the worker name if none was recorded).
         window: The time window, as a measurement; only a ``measured`` one is used.
 
     Returns:

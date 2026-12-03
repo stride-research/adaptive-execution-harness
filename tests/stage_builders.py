@@ -40,17 +40,26 @@ def worker_point(
 
 
 def task_of(
-    stage: str, n: int, *payloads: tuple[float, float | None], final: str = "completed", **over: Any
+    stage: str,
+    n: int,
+    *payloads: tuple[float, float | None],
+    final: str = "completed",
+    pipeline: str | None = None,
+    **over: Any,
 ) -> Task:
     """A task whose attempts ran their payload from start to finish (None: never finished).
 
     Every attempt but the last failed with a system failure, so a retry is legal. The last one
-    ends as ``final`` (completed, stage_error or cancelled) if it finished. ``over`` overrides
-    fields of every event (for example ``clock_id``).
+    ends as ``final`` (completed, stage_error or cancelled) if it finished. ``pipeline`` is the
+    pipeline stage the Handle recorded on ``created``. ``over`` overrides fields of every event
+    (for example ``clock_id``).
     """
     tid = TaskId.build(stage, "dock1", n)
     task = Task(tid)
-    task.apply(worker_point(tid, 1, TaskEvent.CREATED, -1, Source.HANDLE, **over))
+    created_attrs = {} if pipeline is None else {"stage": pipeline}
+    task.apply(
+        worker_point(tid, 1, TaskEvent.CREATED, -1, Source.HANDLE, attrs=created_attrs, **over)
+    )
     for k, (start, finish) in enumerate(payloads, start=1):
         task.apply(worker_point(tid, k, TaskEvent.PAYLOAD_START, start, Source.WORKER, **over))
         if finish is None:

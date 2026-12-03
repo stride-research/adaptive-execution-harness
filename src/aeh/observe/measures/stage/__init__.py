@@ -1,9 +1,9 @@
 """Timing metrics of a stage: how much payload time it used, how long it took, how it overlapped.
 
 Each function takes the run's tasks (``aeh.observe.state.task.Task``) and returns a
-``Measurement``. "Stage" here is the stage in the task id (``t-fold_oligomer-dock1-3`` is stage
-``fold_oligomer``), which is the worker's name. A pipeline stage that calls several workers is
-several stages here.
+``Measurement``. "Stage" is the pipeline stage the Handle recorded on each task's ``created`` event
+(``dock`` for the workers ``dock_setup``, ``prescore`` and ``dock_oligomer``). A task with none
+recorded counts under its worker's name (the stage in its id, ``fold_oligomer``).
 
 Three different quantities, never to be confused (the spec's two 10 s tasks running together)::
 

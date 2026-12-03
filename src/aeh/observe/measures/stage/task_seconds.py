@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from aeh.observe.measures.attempt.payload import payload_wall_s
-from aeh.observe.measures.payloads import unavailable
+from aeh.observe.measures.payloads import stage_of, unavailable
 from aeh.observe.measures.status import Measurement, Status
 from aeh.observe.state.task import Task
 
@@ -56,12 +56,12 @@ def stage_task_seconds(tasks: Iterable[Task], stage: str) -> Measurement:
 
     Args:
         tasks: The run's tasks.
-        stage: The stage name from the task id, e.g. ``fold_oligomer``.
+        stage: The pipeline stage, e.g. ``fold`` (or the worker name if none was recorded).
 
     Returns:
         The payload seconds, or the reason there is none.
     """
-    mine = [t for t in tasks if t.stage == stage]
+    mine = [t for t in tasks if stage_of(t) == stage]
     if not mine:
         return unavailable(Status.NOT_COLLECTED, f"no tasks for stage {stage}", "stage")
     return _sum([payload_wall_s(a) for t in mine for a in t.attempts.values()], f"stage {stage}")
@@ -82,12 +82,12 @@ def stage_retry_task_seconds(tasks: Iterable[Task], stage: str) -> Measurement:
 
     Args:
         tasks: The run's tasks.
-        stage: The stage name from the task id.
+        stage: The pipeline stage (or the worker name if none was recorded).
 
     Returns:
         The retry payload seconds, or the reason there is none.
     """
-    mine = [t for t in tasks if t.stage == stage]
+    mine = [t for t in tasks if stage_of(t) == stage]
     if not mine:
         return unavailable(Status.NOT_COLLECTED, f"no tasks for stage {stage}", "stage")
     retries = [payload_wall_s(a) for t in mine for k, a in t.attempts.items() if k >= 2]

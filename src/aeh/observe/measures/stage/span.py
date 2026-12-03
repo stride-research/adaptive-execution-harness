@@ -28,7 +28,7 @@ def stage_execution_span_s(tasks: Iterable[Task], stage: str) -> Measurement:
 
     Args:
         tasks: The run's tasks.
-        stage: The stage name from the task id, e.g. ``fold_oligomer``.
+        stage: The pipeline stage, e.g. ``fold`` (or the worker name if none was recorded).
 
     Returns:
         The span in seconds, or the reason there is none.

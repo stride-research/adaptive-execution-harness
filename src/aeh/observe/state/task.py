@@ -120,6 +120,17 @@ class Task:
         return self.id.stage
 
     @property
+    def pipeline_stage(self) -> str | None:
+        """The pipeline stage the task was called from, as the Handle recorded it on ``created``.
+
+        Unlike ``stage`` (the worker's name), this is the stage of the pipeline: ``dock`` for the
+        workers ``dock_setup``, ``prescore`` and ``dock_oligomer``. None if none was recorded.
+        """
+        created = self.created
+        stage = None if created is None else created.attrs.get("stage")
+        return stage if isinstance(stage, str) else None
+
+    @property
     def created(self) -> Event | None:
         """The AEH ``created`` event, which opens attempt 1."""
         first = self.attempts.get(1)

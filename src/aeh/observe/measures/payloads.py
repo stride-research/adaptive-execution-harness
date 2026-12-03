@@ -10,6 +10,11 @@ from aeh.observe.measures.status import Measurement, Status
 from aeh.observe.state.task import Task
 
 
+def stage_of(task: Task) -> str:
+    """The stage a task counts under: its pipeline stage, or its worker's name if none recorded."""
+    return task.pipeline_stage or task.stage
+
+
 class Payload(NamedTuple):
     """One attempt's payload: the stage it belongs to and its two worker events."""
 
@@ -30,13 +35,15 @@ def payloads(tasks: Iterable[Task], stage: str | None = None) -> list[Payload]:
     """
     out: list[Payload] = []
     for task in tasks:
-        if stage is not None and task.stage != stage:
+        if stage is not None and stage_of(task) != stage:
             continue
         for attempt in task.attempts.values():
             start = attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_START)
             if start is not None:
                 out.append(
-                    Payload(task.stage, start, attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_FINISH))
+                    Payload(
+                        stage_of(task), start, attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_FINISH)
+                    )
                 )
     return out
 

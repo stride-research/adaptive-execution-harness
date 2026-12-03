@@ -46,3 +46,20 @@ def test_an_unknown_stage_is_not_collected() -> None:
 def test_no_tasks_at_all_is_not_collected() -> None:
     assert stage_task_seconds([], "fold").status is Status.NOT_COLLECTED
     assert stage_retry_task_seconds([], "fold").status is Status.NOT_COLLECTED
+
+
+def test_workers_of_one_pipeline_stage_are_counted_together() -> None:
+    tasks = [
+        task_of("dock_setup", 0, (0, 4), pipeline="dock"),
+        task_of("prescore", 0, (4, 9), pipeline="dock"),
+        task_of("prescore", 1, (4, 8), pipeline="dock"),
+        task_of("fold_oligomer", 0, (9, 30), pipeline="fold"),
+    ]
+    assert stage_task_seconds(tasks, "dock").value == 13.0  # 4 + 5 + 4
+    assert stage_task_seconds(tasks, "fold").value == 21.0
+
+
+def test_without_a_recorded_pipeline_stage_the_worker_name_is_the_stage() -> None:
+    tasks = [task_of("fold_oligomer", 0, (0, 10))]
+    assert stage_task_seconds(tasks, "fold_oligomer").value == 10.0
+    assert stage_task_seconds(tasks, "fold").status is Status.NOT_COLLECTED
