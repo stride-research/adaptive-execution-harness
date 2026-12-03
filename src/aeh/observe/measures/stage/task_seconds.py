@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from aeh.observe.measures.attempt.payload import payload_wall_s
-from aeh.observe.measures.stage._payloads import unavailable
+from aeh.observe.measures.payloads import unavailable
 from aeh.observe.measures.status import Measurement, Status
 from aeh.observe.state.task import Task
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable
 
-from aeh.observe.measures.stage._payloads import mono, one_clock, payloads, unavailable
+from aeh.observe.measures.payloads import mono, one_clock, payloads, unavailable
 from aeh.observe.measures.status import Measurement, Status
 from aeh.observe.state.task import Task
 

@@ -1,4 +1,4 @@
-"""Shared helpers for the stage metrics: the payload points of every attempt, one-clock check."""
+"""Payload points of every attempt (shared by stage and capacity metrics) and a one-clock check."""
 
 from __future__ import annotations
 

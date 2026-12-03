@@ -39,11 +39,14 @@ def worker_point(
     return Event(**base)
 
 
-def task_of(stage: str, n: int, *payloads: tuple[float, float | None], **over: Any) -> Task:
+def task_of(
+    stage: str, n: int, *payloads: tuple[float, float | None], final: str = "completed", **over: Any
+) -> Task:
     """A task whose attempts ran their payload from start to finish (None: never finished).
 
-    Every attempt but the last failed with a system failure, so a retry is legal; the last one
-    completed if it finished. ``over`` overrides fields of every event (e.g. ``clock_id``).
+    Every attempt but the last failed with a system failure, so a retry is legal. The last one
+    ends as ``final`` (completed, stage_error or cancelled) if it finished. ``over`` overrides
+    fields of every event (for example ``clock_id``).
     """
     tid = TaskId.build(stage, "dock1", n)
     task = Task(tid)
@@ -54,9 +57,12 @@ def task_of(stage: str, n: int, *payloads: tuple[float, float | None], **over: A
             continue
         task.apply(worker_point(tid, k, TaskEvent.PAYLOAD_FINISH, finish, Source.WORKER, **over))
         last = k == len(payloads)
-        attrs = (
-            {"outcome": "completed"} if last else {"outcome": "failed", "failure_kind": "system"}
-        )
+        if not last:
+            attrs = {"outcome": "failed", "failure_kind": "system"}
+        elif final == "stage_error":
+            attrs = {"outcome": "failed", "failure_kind": "stage_error"}
+        else:
+            attrs = {"outcome": final}
         task.apply(
             worker_point(
                 tid, k, TaskEvent.TERMINAL, finish + 0.1, Source.HANDLE, attrs=attrs, **over

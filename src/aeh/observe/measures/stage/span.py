@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from dataclasses import replace
 
 from aeh.observe.measures.intervals import interval
-from aeh.observe.measures.stage._payloads import mono, one_clock, payloads, unavailable
+from aeh.observe.measures.payloads import mono, one_clock, payloads, unavailable
 from aeh.observe.measures.status import Measurement, Status
 from aeh.observe.state.task import Task
 
