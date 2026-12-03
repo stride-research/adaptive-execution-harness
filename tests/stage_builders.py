@@ -51,8 +51,8 @@ def task_of(
 
     Every attempt but the last failed with a system failure, so a retry is legal. The last one
     ends as ``final`` (completed, stage_error or cancelled) if it finished. ``pipeline`` is the
-    pipeline stage the Handle recorded on ``created``. ``over`` overrides fields of every event
-    (for example ``clock_id``).
+    pipeline stage the Handle recorded on ``created`` (default: the same as the sub-stage).
+    ``over`` overrides fields of every event (for example ``clock_id``).
     """
     tid = TaskId.build(sub_stage, "dock1", n)
     task = Task(tid)
@@ -63,7 +63,7 @@ def task_of(
             TaskEvent.CREATED,
             -1,
             Source.HANDLE,
-            stage=pipeline,
+            stage=pipeline or sub_stage,
             sub_stage=sub_stage,
             **over,
         )
@@ -86,3 +86,10 @@ def task_of(
             )
         )
     return task
+
+
+def af_event(task: TaskId, etype: TaskEvent = TaskEvent.SUBMITTED) -> Event:
+    """An AsyncFlow event for attempt 1 of ``task``, on the wall clock only."""
+    return worker_point(
+        task, 1, etype, 0, Source.ASYNCFLOW, clock_id=None, t_mono=None, task_id="task.000001"
+    )

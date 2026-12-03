@@ -51,3 +51,12 @@ def test_payloads_on_two_clocks_are_invalid() -> None:
 
 def test_no_payloads_at_all_is_not_collected() -> None:
     assert cross_stage_overlap_s([]).status is Status.NOT_COLLECTED
+
+
+def test_workers_of_one_stage_overlap_between_sub_stages_but_not_between_stages() -> None:
+    tasks = [
+        task_of("dock_setup", 0, (0, 6), pipeline="dock"),
+        task_of("prescore", 0, (4, 9), pipeline="dock"),
+    ]
+    assert cross_stage_overlap_s(tasks).value == 0.0
+    assert cross_stage_overlap_s(tasks, by="sub_stage").value == 2.0

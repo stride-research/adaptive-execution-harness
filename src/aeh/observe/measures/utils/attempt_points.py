@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import replace
 
 from aeh.observe.events.schema import Event, Outcome, TaskEvent
-from aeh.observe.measures.intervals import interval
 from aeh.observe.measures.status import Measurement, Status
 from aeh.observe.measures.utils.gap import gap
+from aeh.observe.measures.utils.intervals import interval
 from aeh.observe.state.task import Attempt
 
 # Configurations with no Coordinator, so no admission step and no result_available (H and D only).

@@ -6,8 +6,8 @@ from typing import Any
 import pytest
 
 from aeh.observe.events.schema import Event, ObservationEvent, Source
-from aeh.observe.measures.intervals import interval, order
 from aeh.observe.measures.status import Status
+from aeh.observe.measures.utils.intervals import interval, order
 
 T0 = datetime(2026, 11, 30, 20, 24, tzinfo=UTC)
 

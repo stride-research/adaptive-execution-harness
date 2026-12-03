@@ -52,3 +52,12 @@ def test_a_stage_with_no_tasks_is_not_collected() -> None:
 def test_a_zero_window_is_invalid() -> None:
     window = Measurement(Status.MEASURED, 0.0, "s", basis="monotonic", scope="stage")
     assert throughput_per_s(mixed_stage(), "fold", window).status is Status.INVALID
+
+
+def test_by_sub_stage_counts_one_worker() -> None:
+    tasks = [
+        task_of("prescore", 0, (0, 5), pipeline="dock"),
+        task_of("dock_setup", 0, (0, 4), pipeline="dock"),
+    ]
+    assert evaluation_counts(tasks, "prescore", by="sub_stage").evaluations == 1
+    assert evaluation_counts(tasks, "dock").evaluations == 2

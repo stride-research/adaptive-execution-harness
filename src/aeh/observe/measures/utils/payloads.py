@@ -1,50 +1,73 @@
-"""Payload points of every attempt (shared by stage and capacity metrics) and a one-clock check."""
+"""Payload intervals of every attempt, grouped by stage or sub-stage, and a one-clock check."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from aeh.observe.events.schema import Event, TaskEvent
 from aeh.observe.measures.status import Status
 from aeh.observe.state.task import Task
 
+# What the stage metrics group tasks by: the pipeline stage (``dock``) or the worker (``prescore``).
+GroupBy = Literal["stage", "sub_stage"]
 
-def stage_of(task: Task) -> str:
-    """The stage a task counts under: its pipeline stage, or its sub-stage if none was recorded."""
-    return task.stage or task.sub_stage
+
+def group_of(task: Task, by: GroupBy = "stage") -> str:
+    """The group a task counts under: its pipeline stage, or its sub-stage.
+
+    Args:
+        task: A task.
+        by: ``stage`` (``dock``) or ``sub_stage`` (``prescore``, from the task id).
+
+    Returns:
+        The group's name.
+
+    Raises:
+        ValueError: If grouping by stage and the task has none: no AEH ``created`` event was
+            recorded for it, so the trace is broken.
+    """
+    if by == "sub_stage":
+        return task.sub_stage
+    if task.stage is None:
+        raise ValueError(f"task {task.id} has no stage: its created event is missing")
+    return task.stage
 
 
 class Payload(NamedTuple):
-    """One attempt's payload: the stage it belongs to and its two worker events."""
+    """One attempt's payload: the group it counts under and its two worker events."""
 
-    stage: str
+    group: str
     start: Event
     finish: Event | None
 
 
-def payloads(tasks: Iterable[Task], stage: str | None = None) -> list[Payload]:
-    """Every attempt that started its payload, optionally only those of one stage.
+def payloads(
+    tasks: Iterable[Task], group: str | None = None, by: GroupBy = "stage"
+) -> list[Payload]:
+    """Every attempt that started its payload, optionally only those of one group.
 
     Args:
         tasks: The run's tasks.
-        stage: Keep only this stage, or None for all.
+        group: Keep only this stage or sub-stage, or None for all.
+        by: Whether ``group`` names a ``stage`` or a ``sub_stage``.
 
     Returns:
         One entry per attempt with a ``payload_start``; ``finish`` is None if it never finished.
+
+    Raises:
+        ValueError: If grouping by stage and a task has none (see ``group_of``).
     """
     out: list[Payload] = []
     for task in tasks:
-        if stage is not None and stage_of(task) != stage:
+        name = group_of(task, by)
+        if group is not None and name != group:
             continue
         for attempt in task.attempts.values():
             start = attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_START)
             if start is not None:
-                out.append(
-                    Payload(
-                        stage_of(task), start, attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_FINISH)
-                    )
-                )
+                finish = attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_FINISH)
+                out.append(Payload(name, start, finish))
     return out
 
 

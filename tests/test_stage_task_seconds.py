@@ -1,8 +1,12 @@
 """Tests for stage_task_seconds and stage_retry_task_seconds."""
 
+import pytest
+
+from aeh.contract.ids import TaskId
 from aeh.observe.measures.stage.task_seconds import stage_retry_task_seconds, stage_task_seconds
 from aeh.observe.measures.status import Status
-from stage_builders import task_of
+from aeh.observe.state.task import Task
+from stage_builders import af_event, task_of
 
 
 def test_two_concurrent_10_second_tasks_are_20_task_seconds() -> None:
@@ -59,7 +63,21 @@ def test_workers_of_one_pipeline_stage_are_counted_together() -> None:
     assert stage_task_seconds(tasks, "fold").value == 21.0
 
 
-def test_without_a_recorded_pipeline_stage_the_worker_name_is_the_stage() -> None:
-    tasks = [task_of("fold_oligomer", 0, (0, 10))]
-    assert stage_task_seconds(tasks, "fold_oligomer").value == 10.0
-    assert stage_task_seconds(tasks, "fold").status is Status.NOT_COLLECTED
+def test_by_sub_stage_counts_each_worker_separately() -> None:
+    tasks = [
+        task_of("dock_setup", 0, (0, 4), pipeline="dock"),
+        task_of("prescore", 0, (4, 9), pipeline="dock"),
+        task_of("prescore", 1, (4, 8), pipeline="dock"),
+    ]
+    assert stage_task_seconds(tasks, "prescore", by="sub_stage").value == 9.0
+    assert stage_task_seconds(tasks, "dock_setup", by="sub_stage").value == 4.0
+    assert stage_task_seconds(tasks, "prescore").status is Status.NOT_COLLECTED  # not a stage
+
+
+def test_a_task_without_a_stage_is_an_error_not_a_guess() -> None:
+    tid = TaskId.build("prescore", "all", 0)
+    orphan = Task(tid)  # only AsyncFlow saw it: no created event, so no stage
+    orphan.apply(af_event(tid))
+    with pytest.raises(ValueError, match="has no stage"):
+        stage_task_seconds([orphan], "dock")
+    assert stage_task_seconds([orphan], "prescore", by="sub_stage").status is Status.NOT_COLLECTED

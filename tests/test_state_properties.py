@@ -39,6 +39,8 @@ def make(step: Step, n: int) -> Event:
         t_received=None,
         task_id=str(TID),
         attempt_id=f"{TID}-a{k}",
+        stage="fold" if etype is T.CREATED else None,
+        sub_stage="fold" if etype is T.CREATED else None,
         attrs=dict(attrs),
     )
 

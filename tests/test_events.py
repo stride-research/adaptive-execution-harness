@@ -38,6 +38,7 @@ def make(**over: Any) -> Event:
         "attempt_id": "t-dock-dock1-03-a1",
         "attrs": {"outcome": "completed"},
     }
+    base.update(stage="fold", sub_stage="fold")  # what a created event must carry
     base.update(over)
     return Event(**base)
 
@@ -168,3 +169,10 @@ def test_attrs_hold_scalars_and_lists_of_scalars_only() -> None:
 def test_replace_keeps_validation() -> None:
     with pytest.raises(ValidationError):
         replace(make(), counter=-5)
+
+
+@pytest.mark.parametrize("missing", ["stage", "sub_stage"])
+def test_an_aeh_created_event_must_say_its_stage_and_sub_stage(missing: str) -> None:
+    with pytest.raises(ValidationError, match="needs stage and sub_stage"):
+        make(event_type=TaskEvent.CREATED, **{missing: None})
+    make(event_type=TaskEvent.CREATED, source=Source.ASYNCFLOW, attempt_id=None, **{missing: None})

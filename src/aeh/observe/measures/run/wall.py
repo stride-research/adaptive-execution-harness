@@ -6,9 +6,9 @@ from collections.abc import Iterable
 from dataclasses import replace
 
 from aeh.observe.events.schema import Event, RunEvent
-from aeh.observe.measures.intervals import interval
 from aeh.observe.measures.status import Measurement, Status
 from aeh.observe.measures.utils.gap import gap
+from aeh.observe.measures.utils.intervals import interval
 
 
 def run_wall_s(events: Iterable[Event]) -> Measurement:

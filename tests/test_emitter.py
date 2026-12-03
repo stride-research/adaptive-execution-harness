@@ -26,6 +26,8 @@ def test_two_writers_share_one_counter() -> None:
         stamp=stamp(),
         task_id="t-a",
         attempt_id="t-a-a1",
+        stage="dock",
+        sub_stage="a",
     )
     emitter.emit(event_type=ObservationEvent.SOURCE_EVENT, source=Source.ASYNCFLOW, stamp=WALL)
     assert [e.counter for e in out] == [0, 1, 2]

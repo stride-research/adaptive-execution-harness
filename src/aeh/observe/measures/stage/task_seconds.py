@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from aeh.observe.measures.attempt.payload import payload_wall_s
 from aeh.observe.measures.status import Measurement, Status
 from aeh.observe.measures.utils.gap import gap
-from aeh.observe.measures.utils.payloads import stage_of
+from aeh.observe.measures.utils.payloads import GroupBy, group_of
 from aeh.observe.state.task import Task
 
 
@@ -39,7 +39,7 @@ def _sum(parts: list[Measurement], what: str) -> Measurement:
     )
 
 
-def stage_task_seconds(tasks: Iterable[Task], stage: str) -> Measurement:
+def stage_task_seconds(tasks: Iterable[Task], stage: str, by: GroupBy = "stage") -> Measurement:
     """Payload seconds a stage used, added over every attempt.
 
     Definition: the sum of ``payload_wall_s`` over every attempt of every task of the stage,
@@ -56,17 +56,21 @@ def stage_task_seconds(tasks: Iterable[Task], stage: str) -> Measurement:
     Args:
         tasks: The run's tasks.
         stage: The pipeline stage, e.g. ``fold`` (or the worker name if none was recorded).
+        by: ``stage`` (the default: ``stage`` names a pipeline stage, ``dock``) or ``sub_stage``
+            (``stage`` names a worker, ``prescore``).
 
     Returns:
         The payload seconds, or the reason there is none.
     """
-    mine = [t for t in tasks if stage_of(t) == stage]
+    mine = [t for t in tasks if group_of(t, by) == stage]
     if not mine:
-        return gap(Status.NOT_COLLECTED, f"no tasks for stage {stage}", "stage")
-    return _sum([payload_wall_s(a) for t in mine for a in t.attempts.values()], f"stage {stage}")
+        return gap(Status.NOT_COLLECTED, f"no tasks for {by} {stage}", "stage")
+    return _sum([payload_wall_s(a) for t in mine for a in t.attempts.values()], f"{by} {stage}")
 
 
-def stage_retry_task_seconds(tasks: Iterable[Task], stage: str) -> Measurement:
+def stage_retry_task_seconds(
+    tasks: Iterable[Task], stage: str, by: GroupBy = "stage"
+) -> Measurement:
     """Payload seconds a stage spent on retries (attempt 2 and later).
 
     Definition: the sum of ``payload_wall_s`` over the attempts of the stage that are not a
@@ -82,14 +86,16 @@ def stage_retry_task_seconds(tasks: Iterable[Task], stage: str) -> Measurement:
     Args:
         tasks: The run's tasks.
         stage: The pipeline stage (or the worker name if none was recorded).
+        by: ``stage`` (the default: ``stage`` names a pipeline stage, ``dock``) or ``sub_stage``
+            (``stage`` names a worker, ``prescore``).
 
     Returns:
         The retry payload seconds, or the reason there is none.
     """
-    mine = [t for t in tasks if stage_of(t) == stage]
+    mine = [t for t in tasks if group_of(t, by) == stage]
     if not mine:
-        return gap(Status.NOT_COLLECTED, f"no tasks for stage {stage}", "stage")
+        return gap(Status.NOT_COLLECTED, f"no tasks for {by} {stage}", "stage")
     retries = [payload_wall_s(a) for t in mine for k, a in t.attempts.items() if k >= 2]
     if not retries:
         return Measurement(Status.MEASURED, 0.0, "s", basis="monotonic", scope="stage")
-    return _sum(retries, f"stage {stage} retries")
+    return _sum(retries, f"{by} {stage} retries")

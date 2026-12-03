@@ -10,7 +10,7 @@ from pydantic.dataclasses import dataclass
 from aeh.observe.events.schema import Outcome
 from aeh.observe.measures.status import Measurement, Status
 from aeh.observe.measures.utils.gap import gap
-from aeh.observe.measures.utils.payloads import stage_of
+from aeh.observe.measures.utils.payloads import GroupBy, group_of
 from aeh.observe.state.task import Task
 
 
@@ -37,7 +37,7 @@ class EvaluationCounts:
     failed_attempts: int
 
 
-def evaluation_counts(tasks: Iterable[Task], stage: str) -> EvaluationCounts:
+def evaluation_counts(tasks: Iterable[Task], stage: str, by: GroupBy = "stage") -> EvaluationCounts:
     """Count a stage's evaluations and attempts.
 
     Definition: a logical evaluation is one task of the stage. It is *completed* if any of its
@@ -52,11 +52,13 @@ def evaluation_counts(tasks: Iterable[Task], stage: str) -> EvaluationCounts:
     Args:
         tasks: The run's tasks.
         stage: The pipeline stage, e.g. ``fold`` (or the worker name if none was recorded).
+        by: ``stage`` (the default: ``stage`` names a pipeline stage, ``dock``) or ``sub_stage``
+            (``stage`` names a worker, ``prescore``).
 
     Returns:
         The counts; zero evaluations for a stage with no tasks.
     """
-    mine = [t for t in tasks if stage_of(t) == stage]
+    mine = [t for t in tasks if group_of(t, by) == stage]
     completed = failed = cancelled = unfinished = attempts = failed_attempts = 0
     for task in mine:
         outcomes = [a.outcome for _, a in sorted(task.attempts.items())]
@@ -75,7 +77,9 @@ def evaluation_counts(tasks: Iterable[Task], stage: str) -> EvaluationCounts:
     )
 
 
-def throughput_per_s(tasks: Iterable[Task], stage: str, window: Measurement) -> Measurement:
+def throughput_per_s(
+    tasks: Iterable[Task], stage: str, window: Measurement, by: GroupBy = "stage"
+) -> Measurement:
     """Completed evaluations of a stage per second over a declared window.
 
     Definition: ``evaluation_counts(...).completed`` divided by the window's seconds. The window
@@ -92,14 +96,16 @@ def throughput_per_s(tasks: Iterable[Task], stage: str, window: Measurement) -> 
     Args:
         tasks: The run's tasks.
         stage: The pipeline stage (or the worker name if none was recorded).
+        by: ``stage`` (the default: ``stage`` names a pipeline stage, ``dock``) or ``sub_stage``
+            (``stage`` names a worker, ``prescore``).
         window: The time window, as a measurement; only a ``measured`` one is used.
 
     Returns:
         The throughput, or the reason there is none.
     """
-    counts = evaluation_counts(tasks, stage)
+    counts = evaluation_counts(tasks, stage, by)
     if counts.evaluations == 0:
-        return gap(Status.NOT_COLLECTED, f"no tasks for stage {stage}", "stage")
+        return gap(Status.NOT_COLLECTED, f"no tasks for {by} {stage}", "stage")
     if window.status is not Status.MEASURED or window.value is None:
         return gap(
             window.status,

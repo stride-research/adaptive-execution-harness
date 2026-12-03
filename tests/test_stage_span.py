@@ -40,3 +40,12 @@ def test_an_unknown_stage_is_not_collected() -> None:
     assert stage_execution_span_s([task_of("fold", 0, (0, 10))], "dock").status is (
         Status.NOT_COLLECTED
     )
+
+
+def test_by_sub_stage_spans_one_worker() -> None:
+    tasks = [
+        task_of("dock_setup", 0, (0, 4), pipeline="dock"),
+        task_of("prescore", 0, (4, 9), pipeline="dock"),
+    ]
+    assert stage_execution_span_s(tasks, "dock").value == 9.0
+    assert stage_execution_span_s(tasks, "prescore", by="sub_stage").value == 5.0

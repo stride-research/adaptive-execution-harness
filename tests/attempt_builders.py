@@ -36,6 +36,8 @@ def point(who: str, etype: TaskEvent, t: float, **over: Any) -> Event:
         "attempt_id": ATTEMPT,
         "attrs": {},
     }
+    if etype is TaskEvent.CREATED:  # the Handle always says where a task belongs
+        base.update(stage="fold", sub_stage=str(base["task_id"]).split("-")[1])
     base.update(over)
     return Event(**base)
 

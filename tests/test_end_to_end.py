@@ -13,8 +13,8 @@ from aeh.observe.events.emitter import Emitter
 from aeh.observe.events.reader import read_events
 from aeh.observe.events.schema import Source, TaskEvent
 from aeh.observe.events.sink import JsonlSink
-from aeh.observe.measures.intervals import interval
 from aeh.observe.measures.status import Status
+from aeh.observe.measures.utils.intervals import interval
 from aeh.observe.sources.asyncflow import AsyncFlowBridge
 from aeh.observe.state.rebuild import rebuild_tasks
 from aeh.observe.timing.clock import stamp
@@ -49,6 +49,8 @@ def test_a_retried_task_is_rebuilt_from_two_files(tmp_path: Path) -> None:
             stamp=stamp(),
             task_id=TASK,
             attempt_id=attempt,
+            stage="fold",
+            sub_stage="fold",
             attrs=dict(attrs),
         )
 

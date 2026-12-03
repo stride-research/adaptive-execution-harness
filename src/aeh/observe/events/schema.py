@@ -205,6 +205,12 @@ class Event:
         aeh_task_event = (
             isinstance(self.event_type, TaskEvent) and self.source not in FOREIGN_SOURCES
         )
+        if (
+            aeh_task_event
+            and self.event_type is TaskEvent.CREATED
+            and (self.stage is None or self.sub_stage is None)
+        ):
+            raise ValueError(f"created from {self.source} needs stage and sub_stage")
         if aeh_task_event and (self.task_id is None or self.attempt_id is None):
             raise ValueError(
                 f"{self.event_type.value} from {self.source} needs task_id and attempt_id"

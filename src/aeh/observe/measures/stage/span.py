@@ -5,14 +5,14 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import replace
 
-from aeh.observe.measures.intervals import interval
 from aeh.observe.measures.status import Measurement, Status
 from aeh.observe.measures.utils.gap import gap
-from aeh.observe.measures.utils.payloads import mono, one_clock, payloads
+from aeh.observe.measures.utils.intervals import interval
+from aeh.observe.measures.utils.payloads import GroupBy, mono, one_clock, payloads
 from aeh.observe.state.task import Task
 
 
-def stage_execution_span_s(tasks: Iterable[Task], stage: str) -> Measurement:
+def stage_execution_span_s(tasks: Iterable[Task], stage: str, by: GroupBy = "stage") -> Measurement:
     """Elapsed time of a stage's execution, gaps included.
 
     Definition: the last ``payload_finish`` minus the first ``payload_start`` over every attempt
@@ -30,20 +30,22 @@ def stage_execution_span_s(tasks: Iterable[Task], stage: str) -> Measurement:
     Args:
         tasks: The run's tasks.
         stage: The pipeline stage, e.g. ``fold`` (or the worker name if none was recorded).
+        by: ``stage`` (the default: ``stage`` names a pipeline stage, ``dock``) or ``sub_stage``
+            (``stage`` names a worker, ``prescore``).
 
     Returns:
         The span in seconds, or the reason there is none.
     """
-    items = payloads(tasks, stage)
+    items = payloads(tasks, stage, by)
     if not items:
-        return gap(Status.NOT_COLLECTED, f"no payload recorded for stage {stage}", "stage")
+        return gap(Status.NOT_COLLECTED, f"no payload recorded for {by} {stage}", "stage")
     starts = [p.start for p in items]
     finishes = [p.finish for p in items if p.finish is not None]
     problem = one_clock(starts + finishes)
     if problem is not None:
         return gap(*problem, scope="stage")
     if not finishes:
-        return gap(Status.INCOMPLETE, f"no attempt of stage {stage} finished its payload", "stage")
+        return gap(Status.INCOMPLETE, f"no attempt of {by} {stage} finished its payload", "stage")
     span = replace(interval(min(starts, key=mono), max(finishes, key=mono)), scope="stage")
     unfinished = len(items) - len(finishes)
     if unfinished and span.status is Status.MEASURED:
