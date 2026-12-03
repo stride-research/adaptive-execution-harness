@@ -50,12 +50,12 @@ def attempt_e2e_s(attempt: Attempt, config: str | None) -> Measurement:
     result, and only where the Coordinator writes ``result_available`` (H and D).
 
     Interpretation: what the caller waited for this attempt once it was handed to the backend. It
-    is the sum of ``pre_start_delay_s``, ``payload_wall_s`` and ``result_return_delay_s``, plus any
-    small gap the events do not cover. It is not the payload time. A failed attempt has no result,
+    is the sum of ``pre_start_delay_s``, ``launch_delay_s``, ``payload_wall_s`` and
+    ``result_return_delay_s``. It is not the payload time. A failed attempt has no result,
     and S and A have no ``result_available``; ``time_to_terminal_s`` covers both.
 
-    Example: ``submitted`` at 0.0 s and ``result_available`` at 15.2 s give 15.2 s in H: 5.0 s of
-    pre-start delay, 10.0 s of payload and 0.2 s of return.
+    Example: ``submitted`` at 0.0 s and ``result_available`` at 15.5 s give 15.5 s in H: 5.0 s of
+    pre-start delay, 0.4 s of launch, 10.0 s of payload and 0.1 s of return.
 
     Args:
         attempt: The attempt.

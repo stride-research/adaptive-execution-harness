@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from aeh.observe.measures.attempt.admission import dispatch_delay_s, ready_wait_s
-from aeh.observe.measures.attempt.backend import pre_start_delay_s
+from aeh.observe.measures.attempt.backend import launch_delay_s, pre_start_delay_s
 from aeh.observe.measures.attempt.payload import payload_wall_s
 from aeh.observe.measures.attempt.result import (
     attempt_e2e_s,
@@ -14,7 +14,7 @@ from aeh.observe.measures.attempt.result import (
     time_to_terminal_s,
 )
 from aeh.observe.measures.status import Status
-from attempt_builders import T, attempt_of, point, spec_example, value
+from attempt_builders import T, attempt_of, completed, point, spec_example, value
 
 
 def test_spec_example_submitted_0_started_5_done_15_in_s() -> None:
@@ -56,6 +56,7 @@ def test_in_h_the_e2e_splits_into_its_three_parts() -> None:
     [
         payload_wall_s,
         pre_start_delay_s,
+        launch_delay_s,
         payload_to_terminal_s,
         time_to_terminal_s,
         lambda a: result_return_delay_s(a, "H"),
@@ -67,3 +68,28 @@ def test_in_h_the_e2e_splits_into_its_three_parts() -> None:
 @pytest.mark.parametrize("make", [spec_example, lambda: attempt_of(point("af", T.READY, 1))])
 def test_every_result_is_scoped_to_the_attempt(fn: Any, make: Any) -> None:
     assert fn(make()).scope == "attempt"
+
+
+def test_with_a_launch_gap_the_four_pieces_still_add_up_in_s_and_h() -> None:
+    a = attempt_of(
+        point("af", T.SUBMITTED, 0),
+        point("af", T.BACKEND_STARTED, 5),
+        point("worker", T.PAYLOAD_START, 5.4),
+        point("worker", T.PAYLOAD_FINISH, 15.4),
+        point("handle", T.RESULT_AVAILABLE, 15.5),
+        completed(15.6),
+    )
+    s_parts = (
+        pre_start_delay_s(a).value
+        + launch_delay_s(a).value
+        + payload_wall_s(a).value
+        + payload_to_terminal_s(a).value
+    )
+    h_parts = (
+        pre_start_delay_s(a).value
+        + launch_delay_s(a).value
+        + payload_wall_s(a).value
+        + result_return_delay_s(a, "H").value
+    )
+    assert time_to_terminal_s(a).value == pytest.approx(15.6) == pytest.approx(s_parts)
+    assert attempt_e2e_s(a, "H").value == pytest.approx(15.5) == pytest.approx(h_parts)
