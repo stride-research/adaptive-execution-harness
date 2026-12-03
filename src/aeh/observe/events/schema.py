@@ -1,4 +1,11 @@
-"""Event schema v1: the envelope every observed event carries, and the registered event types."""
+"""Event schema v2: the envelope every observed event carries, and the registered event types.
+
+Version history:
+
+* v1: first schema. ``kind`` held the worker's name, or the stage on a ``stage_event``.
+* v2: ``kind`` is replaced by two fields, ``stage`` (the pipeline stage) and ``sub_stage`` (the
+  worker's name). A v1 file is rejected on its ``schema_version``.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +17,7 @@ from typing import Annotated, Literal, Self
 from pydantic import ConfigDict, Field, TypeAdapter, model_validator
 from pydantic.dataclasses import dataclass
 
-SCHEMA_VERSION: Literal[1] = 1
+SCHEMA_VERSION: Literal[2] = 2
 
 Scalar = str | int | float | bool | None
 AttrValue = Scalar | list[Scalar]
@@ -146,7 +153,7 @@ class Event:
         event_type: Registered type, from any of the four groups.
         run_id: Run this event belongs to.
         source: Which writer emitted it.
-        schema_version: Schema version, 1 for this module.
+        schema_version: Schema version, 2 for this module.
         host: Host name of the emitting process.
         pid: Process id of the emitting process.
         clock_id: Identity of the monotonic clock behind ``t_mono``; None if the source has none.
@@ -173,7 +180,7 @@ class Event:
     event_type: EventType
     run_id: str
     source: Source
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     host: str
     pid: Annotated[int, Field(ge=0)]
     clock_id: str | None

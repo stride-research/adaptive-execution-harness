@@ -32,7 +32,7 @@ def aeh(etype: TaskEvent, attempt: str = A1, **over: Any) -> Event:
         "event_type": etype,
         "run_id": "41054_r0",
         "source": Source.HANDLE,
-        "schema_version": 1,
+        "schema_version": 2,
         "host": "fortran",
         "pid": 100,
         "clock_id": "fortran:boot-a",

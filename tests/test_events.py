@@ -26,7 +26,7 @@ def make(**over: Any) -> Event:
         "event_type": TaskEvent.PAYLOAD_START,
         "run_id": "run-1",
         "source": Source.WORKER,
-        "schema_version": 1,
+        "schema_version": 2,
         "host": "node042",
         "pid": 4242,
         "clock_id": "node042:boot-2c",
@@ -136,9 +136,11 @@ def test_aeh_failed_terminal_needs_failure_kind() -> None:
     make(event_type=TaskEvent.TERMINAL, source=Source.ASYNCFLOW, attempt_id=None, attrs=failed)
 
 
-def test_rejects_wrong_schema_version_and_negative_fields() -> None:
+def test_rejects_other_schema_versions_and_negative_fields() -> None:
     with pytest.raises(ValidationError):
-        make(schema_version=2)
+        make(schema_version=1)  # a v1 file: the old schema is not read as the new one
+    with pytest.raises(ValidationError):
+        make(schema_version=3)
     with pytest.raises(ValidationError):
         make(counter=-1)
     with pytest.raises(ValidationError):

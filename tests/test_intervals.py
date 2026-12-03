@@ -18,7 +18,7 @@ def ev(**over: Any) -> Event:
         "event_type": ObservationEvent.STAGE_EVENT,
         "run_id": "r",
         "source": Source.HANDLE,
-        "schema_version": 1,
+        "schema_version": 2,
         "host": "fortran",
         "pid": 100,
         "clock_id": "fortran:boot-a",

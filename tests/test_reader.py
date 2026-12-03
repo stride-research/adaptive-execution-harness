@@ -17,7 +17,7 @@ def ev(n: int) -> Event:
         event_type=TaskEvent.CREATED,
         run_id="run-1",
         source=Source.ASYNCFLOW,
-        schema_version=1,
+        schema_version=2,
         host="h",
         pid=1,
         clock_id=None,
@@ -102,3 +102,16 @@ def test_sink_fsyncs_every_event_and_reader_round_trips(
     result = read_events(tmp_path / "events" / "a.jsonl")
     assert [e.counter for e in result.events] == [0, 1]
     assert not result.incomplete
+
+
+def test_a_v1_event_file_is_reported_as_unreadable_not_half_read(tmp_path: Path) -> None:
+    v1 = (
+        '{"event_id": "e1", "event_type": "created", "run_id": "r", "source": "asyncflow", '
+        '"schema_version": 1, "host": "h", "pid": 1, "clock_id": null, "counter": 0, '
+        '"t_mono": null, "t_utc": "2026-11-30T00:00:00Z", "t_received": null, "kind": "fold", '
+        '"attrs": {}}\n'
+    )
+    path = tmp_path / "old.jsonl"
+    path.write_text(v1 + v1.replace('"e1"', '"e2"').replace('"counter": 0', '"counter": 1'))
+    result = read_events(path)
+    assert result.events == [] and result.bad_lines == [1, 2]

@@ -24,7 +24,7 @@ def point(who: str, etype: TaskEvent, t: float, **over: Any) -> Event:
         "event_type": etype,
         "run_id": "r",
         "source": {"af": Source.ASYNCFLOW, "handle": Source.HANDLE, "worker": Source.WORKER}[who],
-        "schema_version": 1,
+        "schema_version": 2,
         "host": "fortran",
         "pid": 100 if who != "worker" else 200,
         "clock_id": None if who == "af" else CLOCK,

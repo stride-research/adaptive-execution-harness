@@ -23,7 +23,7 @@ def worker_point(
         "event_type": etype,
         "run_id": "r",
         "source": source,
-        "schema_version": 1,
+        "schema_version": 2,
         "host": "fortran",
         "pid": 100 + n,
         "clock_id": CLOCK,

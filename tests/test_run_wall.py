@@ -18,7 +18,7 @@ def run_event(etype: RunEvent, t: float, **over: Any) -> Event:
         "event_type": etype,
         "run_id": "41100_r0",
         "source": Source.DRIVER,
-        "schema_version": 1,
+        "schema_version": 2,
         "host": "fortran",
         "pid": 10,
         "clock_id": "fortran:boot-a",
