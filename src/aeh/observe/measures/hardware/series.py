@@ -1,9 +1,11 @@
-"""Time series of resource samples: the job's GPU, and the node as context.
+"""Time series of the job's GPU utilization, from resource samples.
 
-The samples are ``resource_sample`` events: RHAPSODY's collector reads psutil (CPU, memory, for the
-whole node) and NVML (each GPU the job can see) every ``telemetry_poll_s`` seconds, and the
-AsyncFlow bridge records them. They carry wall-clock time only, so every value here is on the
-host's wall clock.
+The samples are ``per_gpu`` ``resource_sample`` events: RHAPSODY's collector reads NVML for each
+GPU the job can see every ``telemetry_poll_s`` seconds, and the AsyncFlow bridge records them. The
+collector's ``per_node`` samples (CPU, memory, disk, network) are deliberately not used: they
+measure the whole node, other users' jobs included, so nothing in them belongs to the run. The
+run's own CPU use is in the workers' ``payload_finish`` events. The samples carry wall-clock time
+only, so every value here is on the host's wall clock.
 
 How a series is turned into numbers (the measurement spec: time-weighted means over covered
 intervals, with coverage, cadence and maximum gap; missing intervals are never zero):
@@ -32,7 +34,6 @@ from __future__ import annotations
 from collections.abc import Iterable
 from datetime import datetime
 from statistics import median
-from typing import Literal
 
 from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
@@ -44,15 +45,6 @@ _STRICT = ConfigDict(strict=True)
 
 # A value holds until the next sample, up to this many cadences; past it the stretch is a gap.
 HOLD_CADENCES = 1.5
-
-NODE_NOTE = (
-    "NODE LEVEL: measures the whole node, other users' jobs included. Context only, not "
-    "attributable to this run; the run's own CPU use is in the workers' payload_finish events."
-)
-GPU_NOTE = (
-    "JOB GPU: a GPU Slurm gave this job exclusively, so attributable to the run. The device is "
-    "its index as the job sees it, not the node's."
-)
 
 Window = tuple[datetime, datetime]
 
@@ -67,16 +59,12 @@ class SamplePoint:
 
 @dataclass(frozen=True, config=_STRICT)
 class SampleSeries:
-    """A resource's samples over a window, and how well they cover it.
+    """A GPU's samples over a window, and how well they cover it.
 
     Attributes:
-        level: ``job_gpu`` (the job's own GPU, attributable) or ``node`` (the whole node, context
-            only, not attributable).
-        attributable: Whether the values belong to this run alone.
-        note: What the level means, in words, for anyone reading the series.
         node: The node the samples are from.
-        device: The GPU index as the job sees it; None for node series.
-        field: What was sampled, e.g. ``gpu_percent`` or ``cpu_percent``.
+        device: The GPU index as the job sees it (from 0), not the node's index.
+        field: What was sampled: ``gpu_percent``.
         points: The samples inside the window, in time order.
         window_s: The window's length.
         cadence_s: The spacing used for holding values; None if it could not be known.
@@ -86,11 +74,8 @@ class SampleSeries:
         mean: The time-weighted mean over covered seconds, in percent, on the wall clock.
     """
 
-    level: Literal["job_gpu", "node"]
-    attributable: bool
-    note: str
     node: str | None
-    device: int | None
+    device: int
     field: str
     points: tuple[SamplePoint, ...]
     window_s: float
@@ -126,7 +111,7 @@ def gpu_series(
     cadence_s: float | None = None,
     node: str | None = None,
 ) -> SampleSeries:
-    """The job's GPU utilization over the window. Attributable: the GPU is the job's alone.
+    """The job's GPU utilization over the window. Slurm gives the GPU to the job exclusively.
 
     Args:
         events: The run's events; only ``per_gpu`` resource samples of this GPU are used.
@@ -136,41 +121,13 @@ def gpu_series(
         node: The node, if samples from several nodes are present.
 
     Returns:
-        The series, with ``level="job_gpu"``.
+        The series.
 
     Raises:
         ValueError: If the window is empty, or samples span several nodes and none is named.
     """
     chosen = [ev for ev in _samples(events, "per_gpu", node) if ev.attrs.get("af.gpu_id") == gpu]
-    return _series(chosen, "gpu_percent", window, cadence_s, "job_gpu", gpu)
-
-
-def node_series(
-    events: Iterable[Event],
-    field: Literal["cpu_percent", "memory_percent"],
-    window: Window,
-    cadence_s: float | None = None,
-    node: str | None = None,
-) -> SampleSeries:
-    """The WHOLE NODE's CPU or memory use over the window. NODE LEVEL: not attributable.
-
-    The values include every job on the node, other users' included: on job 44256, 64 busy CPUs
-    of a 512-CPU node read about 1.3 %. Use it as context for the run, never as the run's own use.
-
-    Args:
-        events: The run's events; only ``per_node`` resource samples are used.
-        field: ``cpu_percent`` or ``memory_percent``.
-        window: The time to cover, usually ``run_window(events)``.
-        cadence_s: The sampling interval (``telemetry_poll_s``); inferred if None.
-        node: The node, if samples from several nodes are present.
-
-    Returns:
-        The series, with ``level="node"`` and ``attributable=False``.
-
-    Raises:
-        ValueError: If the window is empty, or samples span several nodes and none is named.
-    """
-    return _series(_samples(events, "per_node", node), field, window, cadence_s, "node", None)
+    return _series(chosen, "gpu_percent", window, cadence_s, gpu)
 
 
 def _samples(events: Iterable[Event], scope: str, node: str | None) -> list[Event]:
@@ -199,8 +156,7 @@ def _series(
     field: str,
     window: Window,
     cadence_s: float | None,
-    level: Literal["job_gpu", "node"],
-    device: int | None,
+    device: int,
 ) -> SampleSeries:
     """Build a series from samples already chosen: points, cadence, holds, coverage, mean."""
     start, end = window
@@ -258,9 +214,6 @@ def _series(
         )
 
     return SampleSeries(
-        level=level,
-        attributable=level == "job_gpu",
-        note=GPU_NOTE if level == "job_gpu" else NODE_NOTE,
         node=samples[0].node if samples else None,
         device=device,
         field=field,

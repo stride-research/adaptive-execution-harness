@@ -1,7 +1,8 @@
-"""Tests for the hardware sample series: the job's GPU (attributable) and the node (context only).
+"""Tests for the job's GPU sample series.
 
 ``fixtures/hardware/run_44256.jsonl`` holds job 44256's real run events and its 16 resource samples
-(8 per node, 8 for the job's GPU, one poll every 30 s, the GPU at 99 % once, at 01:25:02).
+(8 for the job's GPU, 8 per node that the series ignores, one poll every 30 s, the GPU at 99 %
+once, at 01:25:02).
 """
 
 from datetime import UTC, datetime, timedelta
@@ -13,7 +14,7 @@ import pytest
 
 from aeh.observe.events.reader import read_events
 from aeh.observe.events.schema import Event, ObservationEvent, RunEvent, Source
-from aeh.observe.measures.hardware.series import gpu_series, node_series, run_window
+from aeh.observe.measures.hardware.series import gpu_series, run_window
 from aeh.observe.measures.status import Status
 
 REAL = read_events(Path(__file__).parent / "fixtures" / "hardware" / "run_44256.jsonl").events
@@ -56,7 +57,7 @@ def test_the_run_window_is_run_started_to_run_ended() -> None:
 
 def test_job_gpu_series_of_the_real_run() -> None:
     s = gpu_series(REAL, gpu=0, window=run_window(REAL))  # type: ignore[arg-type]
-    assert (s.level, s.attributable, s.device, s.field) == ("job_gpu", True, 0, "gpu_percent")
+    assert (s.node, s.device, s.field) == ("fortran", 0, "gpu_percent")
     assert len(s.points) == 8
     assert s.cadence_s == pytest.approx(30.0, abs=0.01)
     assert s.max_gap_s == pytest.approx(30.0, abs=0.01)
@@ -65,13 +66,6 @@ def test_job_gpu_series_of_the_real_run() -> None:
     # 99 % held for one 30 s interval, 0 % elsewhere, over the 213 covered seconds
     assert (s.mean.status, s.mean.unit, s.mean.basis) == (Status.MEASURED, "%", "wall_clock")
     assert s.mean.value == pytest.approx(13.94, abs=0.05)
-
-
-def test_node_series_of_the_real_run_says_it_is_node_level() -> None:
-    s = node_series(REAL, field="cpu_percent", window=run_window(REAL))  # type: ignore[arg-type]
-    assert (s.level, s.attributable, s.device) == ("node", False, None)
-    assert "whole node" in s.note and "other users" in s.note
-    assert s.mean.status is Status.MEASURED and 1.0 < (s.mean.value or 0) < 2.0
 
 
 # --------------------------------------------------------------------------- the definitions
@@ -119,17 +113,18 @@ def test_one_sample_without_a_cadence_covers_nothing() -> None:
 
 def test_samples_from_two_nodes_need_the_node_named() -> None:
     events = [
-        sample(0, "per_node", node="fortran", cpu_percent=1),
-        sample(0, "per_node", node="julia", cpu_percent=9),
+        sample(0, "per_gpu", node="fortran", gpu_id=0, gpu_percent=1),
+        sample(0, "per_gpu", node="julia", gpu_id=0, gpu_percent=9),
     ]
     with pytest.raises(ValueError, match="2 nodes"):
-        node_series(events, field="cpu_percent", window=window(0, 30))
-    assert (
-        node_series(
-            events, field="cpu_percent", window=window(0, 30), node="julia", cadence_s=30.0
-        ).mean.value
-        == 9.0
-    )
+        gpu_series(events, gpu=0, window=window(0, 30))
+    s = gpu_series(events, gpu=0, window=window(0, 30), node="julia", cadence_s=30.0)
+    assert s.mean.value == 9.0
+
+
+def test_node_samples_are_ignored() -> None:
+    events = [sample(t, "per_node", cpu_percent=50, gpu_percent=50) for t in (0, 30)]
+    assert gpu_series(events, gpu=0, window=window(0, 60)).mean.status is Status.NOT_COLLECTED
 
 
 def test_an_empty_window_is_refused() -> None:

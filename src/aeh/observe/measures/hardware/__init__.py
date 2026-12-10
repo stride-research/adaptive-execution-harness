@@ -1,10 +1,4 @@
-"""Hardware activity over time, from the resource samples RHAPSODY's collector records.
+"""Hardware activity over time: the job's GPU, from RHAPSODY's resource samples.
 
-Two kinds, never mixed:
-
-* ``gpu_series``: the job's own GPU. Slurm gives it to the job exclusively, so it is
-  attributable to the run.
-* ``node_series``: the **whole node** (CPU, memory). It includes other users' jobs, so it is
-  context only and **not attributable to the run**. The run's own CPU use is in the workers'
-  ``payload_finish`` events.
+Node-wide samples are not used: they include other users' jobs.
 """
