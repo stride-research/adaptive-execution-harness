@@ -124,6 +124,16 @@
     });
   }
   draw();
+  // Highlight, in the sticky index, the section currently at the top of the view.
+  const links = new Map([...document.querySelectorAll('nav a')].map((a) => [a.dataset.target, a]));
+  const spy = new IntersectionObserver((entries) => {
+    entries.filter((e) => e.isIntersecting).forEach((e) => {
+      links.forEach((a) => a.classList.remove('active'));
+      const link = links.get(e.target.id);
+      if (link) { link.classList.add('active'); link.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+    });
+  }, { rootMargin: '-80px 0px -70% 0px' });
+  document.querySelectorAll('section').forEach((s) => spy.observe(s));
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
   new MutationObserver(draw).observe(document.documentElement,
     { attributes: true, attributeFilter: ['data-theme'] });
