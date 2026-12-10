@@ -1,0 +1,29 @@
+JobId=41054 JobName=cf_adapted
+   UserId=javidsegura(1000150) GroupId=Domain Users(1000000) MCS_label=N/A
+   Priority=12000 Nice=0 Account=stride QOS=stride-priority-qos
+   JobState=RUNNING Reason=None Dependency=(null)
+   Requeue=0 Restarts=0 BatchFlag=1 Reboot=0 ExitCode=0:0
+   DerivedExitCode=0:0
+   RunTime=00:00:03 TimeLimit=00:30:00 TimeMin=N/A
+   SubmitTime=2026-12-01T03:13:52 EligibleTime=2026-12-01T03:13:52
+   AccrueTime=2026-12-01T03:13:52
+   StartTime=2026-12-01T03:13:53 EndTime=2026-12-01T03:43:53 Deadline=N/A
+   PreemptEligibleTime=2026-12-01T03:13:53 PreemptTime=None
+   SuspendTime=None SecsPreSuspend=0 LastSchedEval=2026-12-01T03:13:53 Scheduler=Main
+   Partition=stride-priority AllocNode:Sid=login:1234
+   ReqNodeList=(null) ExcNodeList=(null)
+   NodeList=fortran
+   BatchHost=fortran
+   NumNodes=1 NumCPUs=64 NumTasks=8 CPUs/Task=8 ReqB:S:C:T=0:0:*:*
+   ReqTRES=cpu=64,mem=96G,node=1,billing=64,gres/gpu=1
+   AllocTRES=cpu=64,mem=96G,node=1,billing=64,gres/gpu=1
+   Socks/Node=* NtasksPerN:B:S:C=8:0:*:* CoreSpec=*
+   JOB_GRES=gpu:rtx6000bb:1
+     Nodes=fortran CPU_IDs=0-31,256-287 Mem=98304 GRES=gpu:rtx6000bb:1(IDX:0)
+   MinCPUsNode=8 MinMemoryNode=96G MinTmpDiskNode=0
+   Features=(null) DelayBoot=00:00:00
+   OverSubscribe=OK Contiguous=0 Licenses=(null) Network=(null)
+   Command=/home/javidsegura/software/cnio_usecase/e2e/1_sync/adapted/scripts/run_sbatch.sh
+   WorkDir=/home/javidsegura/software/cnio_usecase/e2e/1_sync/adapted
+   TresPerNode=gres/gpu:rtx6000bb:1
+   TresPerTask=cpu=8

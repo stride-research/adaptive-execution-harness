@@ -1,0 +1,6 @@
+AccountingStorageTRES   = cpu,mem,energy,node,billing,fs/disk,vmem,pages,gres/gpu,gres/gpumem,gres/gpuutil
+GresTypes               = gpu
+MinJobAge               = 300 sec
+PriorityFlags           = 
+SelectTypeParameters    = CR_CORE_MEMORY
+SLURM_VERSION           = 24.11.5

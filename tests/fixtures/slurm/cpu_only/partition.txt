@@ -1,0 +1,13 @@
+PartitionName=cpu
+   AllowGroups=stride AllowAccounts=ALL AllowQos=stride-priority-qos
+   AllocNodes=ALL Default=NO QoS=stride-priority-qos
+   DefaultTime=04:00:00 DisableRootJobs=NO ExclusiveUser=NO ExclusiveTopo=NO GraceTime=0 Hidden=NO
+   MaxNodes=UNLIMITED MaxTime=7-00:00:00 MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED
+   Nodes=fortran
+   PriorityJobFactor=1 PriorityTier=100 RootOnly=NO ReqResv=NO OverSubscribe=FORCE:1
+   OverTimeLimit=NONE PreemptMode=OFF
+   State=UP TotalCPUs=512 TotalNodes=1 SelectTypeParameters=NONE
+   JobDefaults=(null)
+   DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED
+   TRESBillingWeights=CPU=1.0,Mem=0.25G,GRES/gpu=8.0
+   TRES=cpu=512,mem=756000M,node=1,billing=512,gres/gpu=2
