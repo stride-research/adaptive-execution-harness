@@ -38,7 +38,7 @@ def test_a_child_on_the_gpu_is_counted(nvml: FakeNVML) -> None:
         nvml.running[0] = {fold.pid}
         nvml.records[(0, fold.pid)] = (60_000, 14)  # held the GPU 60 s, a kernel ran 14 % of it
         fold.wait()
-    assert attrs == {"gpu_busy_s": 8.4}
+    assert attrs == {"gpu_held_s": 60.0, "gpu_busy_s": 8.4, "gpu_util_pct": 14.0}
     assert (nvml.inits, nvml.shutdowns) == (1, 1)
 
 
@@ -50,7 +50,7 @@ def test_a_grandchild_is_counted(nvml: FakeNVML) -> None:
         nvml.running[0] = {grandchild}
         nvml.records[(0, grandchild)] = (10_000, 50)
         shell.wait()
-    assert attrs == {"gpu_busy_s": 5.0}
+    assert attrs == {"gpu_held_s": 10.0, "gpu_busy_s": 5.0, "gpu_util_pct": 50.0}
 
 
 def test_a_process_someone_else_started_is_ignored(nvml: FakeNVML) -> None:
@@ -60,7 +60,7 @@ def test_a_process_someone_else_started_is_ignored(nvml: FakeNVML) -> None:
     attrs: dict[str, AttrValue] = {}
     with gpu_busy(attrs):
         time.sleep(0.1)
-    assert attrs == {"gpu_busy_s": 0.0}
+    assert attrs == {"gpu_held_s": 0.0, "gpu_busy_s": 0.0, "gpu_util_pct": None}
 
 
 def test_a_process_on_two_gpus_counts_both(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -69,16 +69,17 @@ def test_a_process_on_two_gpus_counts_both(monkeypatch: pytest.MonkeyPatch) -> N
     with gpu_busy(attrs):
         child = subprocess.Popen(["sleep", "0.3"])
         nvml.running = {0: {child.pid}, 1: {child.pid}}
-        nvml.records = {(0, child.pid): (10_000, 50), (1, child.pid): (4_000, 50)}
+        nvml.records = {(0, child.pid): (10_000, 50), (1, child.pid): (4_000, 25)}
         child.wait()
-    assert attrs == {"gpu_busy_s": 7.0}
+    # held 10 + 4 = 14 s, busy 5 + 1 = 6 s; utilization from the totals, not an average of 50 and 25
+    assert attrs == {"gpu_held_s": 14.0, "gpu_busy_s": 6.0, "gpu_util_pct": 42.9}
 
 
 def test_no_process_on_the_gpu_is_a_measured_zero(nvml: FakeNVML) -> None:
     attrs: dict[str, AttrValue] = {}
     with gpu_busy(attrs):
         subprocess.run(["true"], check=True)
-    assert attrs == {"gpu_busy_s": 0.0}
+    assert attrs == {"gpu_held_s": 0.0, "gpu_busy_s": 0.0, "gpu_util_pct": None}
 
 
 def test_each_gpu_process_is_checked_once(nvml: FakeNVML, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -103,7 +104,7 @@ def test_if_nvml_does_not_start_the_payload_runs_and_the_reason_is_kept() -> Non
     with gpu_busy(attrs):  # conftest makes NVML refuse to start
         ran.append(True)
     assert ran == [True]
-    assert attrs["gpu_busy_s"] is None
+    assert (attrs["gpu_held_s"], attrs["gpu_busy_s"], attrs["gpu_util_pct"]) == (None, None, None)
     assert str(attrs["gpu_error"]).startswith("NVML did not start")
 
 
@@ -130,5 +131,5 @@ def test_the_payloads_exception_passes_through_unchanged(nvml: FakeNVML) -> None
     attrs: dict[str, AttrValue] = {}
     with pytest.raises(ValueError, match="bad PDB"), gpu_busy(attrs):
         raise ValueError("bad PDB")
-    assert attrs == {"gpu_busy_s": 0.0}
+    assert attrs == {"gpu_held_s": 0.0, "gpu_busy_s": 0.0, "gpu_util_pct": None}
     assert nvml.shutdowns == 1

@@ -27,45 +27,54 @@ from aeh.observe.events.schema import AttrValue
 
 POLL_S = 1.0  # seconds between two looks at the GPU's process list
 
+# The three fields when GPU time cannot be read: unknown, never zero.
+_UNREAD: dict[str, AttrValue] = {"gpu_held_s": None, "gpu_busy_s": None, "gpu_util_pct": None}
 
-def _busy_ms(gpus: list[Any], pid: int) -> float | None:
-    """Busy milliseconds in one process's accounting records.
+
+def _usage(gpus: list[Any], pid: int) -> tuple[float, float] | None:
+    """One process's GPU time, from its accounting records.
 
     Args:
         gpus: NVML handles of the GPUs this process sees.
         pid: A process that was seen on one of them.
 
     Returns:
-        ``time x gpuUtilization / 100`` summed over the GPUs it used, or None if no GPU has a
-        record for it (the record was overwritten, or accounting mode is off).
+        ``(held_s, busy_s)`` summed over the GPUs it used: how long it held a GPU, and how long
+        one of its kernels ran. None if no GPU has a record for it (the record was overwritten,
+        or accounting mode is off).
     """
-    total, found = 0.0, False
+    held = busy = 0.0
+    found = False
     for gpu in gpus:
         try:
             rec = pynvml.nvmlDeviceGetAccountingStats(gpu, pid)
         except pynvml.NVMLError_NotFound:
             continue
-        total += rec.time * rec.gpuUtilization / 100
+        seconds = rec.time / 1000  # the driver reports milliseconds
+        held += seconds
+        busy += seconds * rec.gpuUtilization / 100
         found = True
-    return total if found else None
+    return (held, busy) if found else None
 
 
 @contextmanager
 def gpu_busy(attrs: dict[str, AttrValue]) -> Iterator[None]:
-    """Write into ``attrs`` the GPU busy-seconds of the processes started inside the block.
+    """Write into ``attrs`` the GPU time of the processes started inside the block.
 
-    Never raises, and never changes what the block raises: if GPU time cannot be read,
-    ``gpu_busy_s`` is None and ``gpu_error`` says why. A measured 0.0 means none of the block's
-    processes used a GPU.
+    Three fields: ``gpu_held_s`` (how long they held a GPU), ``gpu_busy_s`` (how long one of their
+    kernels ran) and ``gpu_util_pct`` (busy over held, from the totals; None when nothing held a
+    GPU). Never raises, and never changes what the block raises: if GPU time cannot be read, all
+    three are None and ``gpu_error`` says why. A measured 0.0 means none of the block's processes
+    used a GPU.
 
     Example:
         gpu: dict[str, AttrValue] = {}
         with gpu_busy(gpu):
             run_fold()  # starts colabfold_batch, which uses the GPU
-        gpu  # {"gpu_busy_s": 8.4}
+        gpu  # {"gpu_held_s": 60.0, "gpu_busy_s": 8.4, "gpu_util_pct": 14.0}
 
     Args:
-        attrs: Receives ``gpu_busy_s``, and ``gpu_error`` when it is None, as the block ends.
+        attrs: Receives the three fields, and ``gpu_error`` when they are None, as the block ends.
 
     Yields:
         Nothing: the block is the payload.
@@ -74,7 +83,7 @@ def gpu_busy(attrs: dict[str, AttrValue]) -> Iterator[None]:
         pynvml.nvmlInit()
         gpus = [pynvml.nvmlDeviceGetHandleByIndex(i) for i in range(pynvml.nvmlDeviceGetCount())]
     except pynvml.NVMLError as err:
-        attrs.update(gpu_busy_s=None, gpu_error=f"NVML did not start: {err}")
+        attrs.update(_UNREAD, gpu_error=f"NVML did not start: {err}")
         yield
         return
 
@@ -104,17 +113,23 @@ def gpu_busy(attrs: dict[str, AttrValue]) -> Iterator[None]:
     finally:
         stop.set()
         watcher.join()
-        busy: list[float | None] = []
+        usage: list[tuple[float, float] | None] = []
         try:
-            busy = [_busy_ms(gpus, pid) for pid in mine]
+            usage = [_usage(gpus, pid) for pid in mine]
         except pynvml.NVMLError as err:
             errors.append(f"reading accounting failed: {err}")
-        if not errors and None in busy:
-            missing = busy.count(None)
+        if not errors and None in usage:
+            missing = usage.count(None)
             errors.append(f"{missing} GPU process(es) have no accounting record (accounting off?)")
         if errors:
-            attrs.update(gpu_busy_s=None, gpu_error=errors[0])
+            attrs.update(_UNREAD, gpu_error=errors[0])
         else:
-            attrs.update(gpu_busy_s=round(sum(b for b in busy if b is not None) / 1000, 3))
+            held = sum(u[0] for u in usage if u is not None)
+            busy = sum(u[1] for u in usage if u is not None)
+            attrs.update(
+                gpu_held_s=round(held, 3),
+                gpu_busy_s=round(busy, 3),
+                gpu_util_pct=round(100 * busy / held, 1) if held else None,
+            )
         with suppress(pynvml.NVMLError):
             pynvml.nvmlShutdown()
