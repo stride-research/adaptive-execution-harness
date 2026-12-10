@@ -1,8 +1,9 @@
 """Discord notifications: plain stage pings plus three run-lifecycle embeds.
 
 ``notify`` is for frequent low-stakes lines (stage boundaries). ``run_started``, ``run_finished``
-and ``run_failed`` post one embed each. All four do nothing when ``DISCORD_WEBHOOK_URL`` is unset
-and none of them raises, because a failed notification must never kill a run.
+and ``run_failed`` post one embed each; ``send_file`` posts one file (the run's report). All do
+nothing when ``DISCORD_WEBHOOK_URL`` is unset and none of them raises, because a failed
+notification must never kill a run.
 
 Call them from the driver at its own checkpoints, never from inside a task body: thousands of
 workers each posting would hit Discord's webhook rate limit (about 30 a minute) within seconds.
@@ -11,9 +12,11 @@ The message count then scales with the number of stages, not with wall time or t
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -137,6 +140,37 @@ def _field_value(value: Any) -> str:
     return f"`{text}`"[:1024] if text else "N/A"
 
 
+def send_file(path: str | Path, text: str = "") -> None:
+    """Post one file with a short message, if a webhook is configured.
+
+    Discord's attachment limit is 10 MB on a server without boosts; the run report is about 44 KB
+    (its chart library loads from a CDN when opened). A file that cannot be read is reported and
+    skipped.
+
+    Args:
+        path: The file to attach, e.g. ``<run_dir>/report.html``.
+        text: Message shown with it, cut to Discord's limit.
+    """
+    webhook = os.environ.get("DISCORD_WEBHOOK_URL")
+    if not webhook:
+        return
+    try:
+        content = Path(path).read_bytes()
+    except OSError as exc:
+        print(f"[discord] cannot read {path}, nothing sent: {exc}", flush=True)
+        return
+    boundary = uuid.uuid4().hex
+    head = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="payload_json"\r\n'
+        f"Content-Type: application/json\r\n\r\n{json.dumps({'content': text[:1900]})}\r\n"
+        f'--{boundary}\r\nContent-Disposition: form-data; name="files[0]"; '
+        f'filename="{Path(path).name}"\r\nContent-Type: application/octet-stream\r\n\r\n'
+    )
+    body = head.encode() + content + f"\r\n--{boundary}--\r\n".encode()
+    content_type = f"multipart/form-data; boundary={boundary}"
+    _send(urllib.request.Request(webhook, data=body, headers={"Content-Type": content_type}))
+
+
 def _post(payload: dict[str, Any]) -> None:
     """Send one JSON payload to the webhook. A failure is printed, never raised.
 
@@ -146,12 +180,29 @@ def _post(payload: dict[str, Any]) -> None:
     webhook = os.environ.get("DISCORD_WEBHOOK_URL")
     if not webhook:
         return
-    request = urllib.request.Request(
-        webhook,
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "User-Agent": _USER_AGENT},
-    )
+    data = json.dumps(payload).encode()
+    _send(urllib.request.Request(webhook, data=data, headers={"Content-Type": "application/json"}))
+
+
+def _send(request: urllib.request.Request) -> None:
+    """Send a request to the webhook. A failure is printed, never raised."""
+    request.add_header("User-Agent", _USER_AGENT)
     try:
         urllib.request.urlopen(request, timeout=10).close()  # noqa: S310
     except (OSError, ValueError) as exc:  # URLError, HTTPError and timeouts are OSError
         print(f"[discord] post failed, continuing: {exc}", flush=True)
+
+
+def _main() -> None:
+    """Command line: ``python -m aeh.observe.notify.discord file <path> [text]``."""
+    parser = argparse.ArgumentParser(prog="python -m aeh.observe.notify.discord")
+    sub = parser.add_subparsers(dest="command", required=True)
+    file = sub.add_parser("file", help="post one file to the webhook")
+    file.add_argument("path", type=Path)
+    file.add_argument("text", nargs="?", default="")
+    args = parser.parse_args()
+    send_file(args.path, args.text)
+
+
+if __name__ == "__main__":
+    _main()

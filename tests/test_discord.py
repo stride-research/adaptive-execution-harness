@@ -3,6 +3,7 @@
 import json
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -83,3 +84,49 @@ def test_a_failing_post_never_raises(
     monkeypatch.setattr(urllib.request, "urlopen", fail)
     discord.notify("x")
     assert "post failed" in capsys.readouterr().out
+
+
+class SentRaw:
+    """Captures the raw requests, for multipart bodies."""
+
+    def __init__(self) -> None:
+        self.requests: list[urllib.request.Request] = []
+
+    def __call__(self, request: urllib.request.Request, timeout: float) -> Any:
+        self.requests.append(request)
+        return type("Resp", (), {"close": lambda self: None})()
+
+
+def test_send_file_posts_the_file_and_its_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://example.invalid/hook")
+    raw = SentRaw()
+    monkeypatch.setattr(urllib.request, "urlopen", raw)
+    report = tmp_path / "report.html"
+    report.write_text("<!doctype html><p>run 44594</p>")
+    discord.send_file(report, "Report for job 44594")
+    (request,) = raw.requests
+    assert request.get_header("Content-type", "").startswith("multipart/form-data; boundary=")
+    assert request.get_header("User-agent") == discord._USER_AGENT
+    body = request.data
+    assert isinstance(body, bytes)
+    assert b'filename="report.html"' in body and b"<p>run 44594</p>" in body
+    assert b'{"content": "Report for job 44594"}' in body
+
+
+def test_send_file_without_a_webhook_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("DISCORD_WEBHOOK_URL", raising=False)
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: pytest.fail("posted"))
+    discord.send_file(tmp_path / "report.html", "x")
+
+
+def test_send_file_with_a_missing_file_reports_and_does_not_raise(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://example.invalid/hook")
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: pytest.fail("posted"))
+    discord.send_file(tmp_path / "missing.html", "x")
+    assert "cannot read" in capsys.readouterr().out
