@@ -499,3 +499,32 @@ def test_a_worker_without_a_stage_is_refused_at_registration(tmp_path: Path) -> 
     run = Run(tmp_path, FakeFlow())
     with pytest.raises(TypeError):
         run.handle.worker(sub_stage="prescore", key=once)  # type: ignore[call-arg]
+
+
+def test_only_a_gpu_worker_reports_gpu_busy_seconds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fake_nvml import FakeNVML
+
+    FakeNVML(monkeypatch)
+    run = Run(tmp_path, FakeFlow())
+
+    @run.handle.worker(stage="fold", sub_stage="fold_oligomer", resource="gpu", key=fold_id)
+    async def task_fold(dock_index: int, list_index: int, pre: dict[str, str]) -> str:
+        return "folded"
+
+    @run.handle.worker(stage="dock", sub_stage="dock", key=once)
+    async def task_dock() -> str:
+        return "docked"
+
+    async def stage() -> None:
+        await task_fold(1, 3, {"seq": "MKV"})
+        await task_dock()
+
+    asyncio.run(stage())
+    finish = {
+        str(tid): task.attempts[1].aeh_lifecycle[T.PAYLOAD_FINISH].attrs
+        for tid, task in run.tasks().items()
+    }
+    assert finish["t-fold_oligomer-dock1-3"]["gpu_busy_s"] == 0.0
+    assert "gpu_busy_s" not in finish["t-dock-all-0"]

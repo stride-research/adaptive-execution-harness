@@ -5,6 +5,8 @@ description = "Adaptive Execution Harness: adaptive execution of agentic scienti
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 dependencies = [
+    "nvidia-ml-py>=12.535",
+    "psutil>=5.9",
     "pydantic>=2.14.1",
 ]
 
@@ -15,6 +17,7 @@ dev = [
     "pre-commit>=4.0",
     "pytest>=8.3",
     "ruff>=0.8",
+    "types-psutil>=7.2.2.20261206",
 ]
 
 [build-system]
@@ -48,6 +51,10 @@ warn_unused_ignores = true
 [[tool.mypy.overrides]]
 module = ["aeh.observe.*", "aeh.handle.*"]
 strict = true
+
+[[tool.mypy.overrides]]
+module = ["pynvml"]  # nvidia-ml-py ships no type information
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

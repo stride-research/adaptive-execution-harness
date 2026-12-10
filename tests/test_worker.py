@@ -109,3 +109,25 @@ def test_with_observation_off_nothing_is_written_and_errors_are_not_wrapped(tmp_
         asyncio.run(run_payload(raises, (), {}, attempt=ATTEMPT, ctx=off))
     assert not isinstance(err.value, StageError)
     assert list(tmp_path.glob("worker-*.jsonl")) == []
+
+
+def test_a_gpu_worker_records_its_gpu_busy_seconds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fake_nvml import FakeNVML
+
+    FakeNVML(monkeypatch)  # a GPU with nothing running on it
+
+    async def fn() -> None:
+        return None
+
+    asyncio.run(run_payload(fn, (), {}, attempt=ATTEMPT, ctx=ctx(tmp_path), uses_gpu=True))
+    assert finish_attrs(tmp_path)["gpu_busy_s"] == 0.0
+
+
+def test_a_cpu_worker_has_no_gpu_fields(tmp_path: Path) -> None:
+    async def fn() -> None:
+        return None
+
+    asyncio.run(run_payload(fn, (), {}, attempt=ATTEMPT, ctx=ctx(tmp_path)))
+    assert not {"gpu_busy_s", "gpu_error"} & set(finish_attrs(tmp_path))

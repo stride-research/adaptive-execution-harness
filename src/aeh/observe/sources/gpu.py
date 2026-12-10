@@ -1,0 +1,120 @@
+"""GPU busy-seconds of a payload, from NVIDIA accounting mode: the GPU counterpart of getrusage.
+
+With accounting mode on, the driver keeps a record for every process that used a GPU: ``time``,
+how long it held the GPU (ms), and ``gpuUtilization``, the share of that time one of its kernels
+ran (%). Their product is the process's GPU busy-time. A record does not say who started the
+process, so while the payload runs ``gpu_busy`` asks the GPU once a second which processes it is
+running and keeps the ones this process started; at the end it adds up their records.
+
+Checked on fortran: attribution matched ground truth for every payload with six workers sharing
+the GPU (job 44528). Records are accurate for GPU processes that live about 20 s or more and
+undercount shorter ones (job 44531). Like the CPU figures, it assumes one payload at a time per
+process.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+from typing import Any
+
+import psutil
+import pynvml
+
+from aeh.observe.events.schema import AttrValue
+
+POLL_S = 1.0  # seconds between two looks at the GPU's process list
+
+
+def _busy_ms(gpus: list[Any], pid: int) -> float | None:
+    """Busy milliseconds in one process's accounting records.
+
+    Args:
+        gpus: NVML handles of the GPUs this process sees.
+        pid: A process that was seen on one of them.
+
+    Returns:
+        ``time x gpuUtilization / 100`` summed over the GPUs it used, or None if no GPU has a
+        record for it (the record was overwritten, or accounting mode is off).
+    """
+    total, found = 0.0, False
+    for gpu in gpus:
+        try:
+            rec = pynvml.nvmlDeviceGetAccountingStats(gpu, pid)
+        except pynvml.NVMLError_NotFound:
+            continue
+        total += rec.time * rec.gpuUtilization / 100
+        found = True
+    return total if found else None
+
+
+@contextmanager
+def gpu_busy(attrs: dict[str, AttrValue]) -> Iterator[None]:
+    """Write into ``attrs`` the GPU busy-seconds of the processes started inside the block.
+
+    Never raises, and never changes what the block raises: if GPU time cannot be read,
+    ``gpu_busy_s`` is None and ``gpu_error`` says why. A measured 0.0 means none of the block's
+    processes used a GPU.
+
+    Example:
+        gpu: dict[str, AttrValue] = {}
+        with gpu_busy(gpu):
+            run_fold()  # starts colabfold_batch, which uses the GPU
+        gpu  # {"gpu_busy_s": 8.4}
+
+    Args:
+        attrs: Receives ``gpu_busy_s``, and ``gpu_error`` when it is None, as the block ends.
+
+    Yields:
+        Nothing: the block is the payload.
+    """
+    try:
+        pynvml.nvmlInit()
+        gpus = [pynvml.nvmlDeviceGetHandleByIndex(i) for i in range(pynvml.nvmlDeviceGetCount())]
+    except pynvml.NVMLError as err:
+        attrs.update(gpu_busy_s=None, gpu_error=f"NVML did not start: {err}")
+        yield
+        return
+
+    me = os.getpid()
+    seen: set[int] = set()  # GPU processes already checked: each is checked once
+    mine: set[int] = set()  # those this process started, directly or through its children
+    errors: list[str] = []
+    stop = threading.Event()
+
+    def watch() -> None:
+        while not stop.wait(POLL_S):
+            try:
+                running = [pynvml.nvmlDeviceGetComputeRunningProcesses(g) for g in gpus]
+            except pynvml.NVMLError as err:
+                errors.append(f"listing GPU processes failed: {err}")
+                return
+            for pid in {p.pid for procs in running for p in procs} - seen:
+                seen.add(pid)
+                with suppress(psutil.Error):  # it exited, or we may not look at it
+                    if me in (parent.pid for parent in psutil.Process(pid).parents()):
+                        mine.add(pid)
+
+    watcher = threading.Thread(target=watch, name="aeh-gpu-busy", daemon=True)
+    watcher.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        watcher.join()
+        busy: list[float | None] = []
+        try:
+            busy = [_busy_ms(gpus, pid) for pid in mine]
+        except pynvml.NVMLError as err:
+            errors.append(f"reading accounting failed: {err}")
+        if not errors and None in busy:
+            missing = busy.count(None)
+            errors.append(f"{missing} GPU process(es) have no accounting record (accounting off?)")
+        if errors:
+            attrs.update(gpu_busy_s=None, gpu_error=errors[0])
+        else:
+            attrs.update(gpu_busy_s=round(sum(b for b in busy if b is not None) / 1000, 3))
+        with suppress(pynvml.NVMLError):
+            pynvml.nvmlShutdown()

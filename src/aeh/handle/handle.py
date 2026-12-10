@@ -97,7 +97,7 @@ def classify(exc: BaseException) -> FailureKind:
     return FailureKind.SYSTEM
 
 
-def _make_remote(fn: AsyncFn, sub_stage: str, ctx: WorkerContext) -> AsyncFn:
+def _make_remote(fn: AsyncFn, sub_stage: str, ctx: WorkerContext, uses_gpu: bool) -> AsyncFn:
     """Build the remote version of a worker function: what runs, recorded, in the task's process.
 
     Module level on purpose: the wrapper can then hold only ``fn`` and ``ctx``, never the Handle
@@ -109,6 +109,7 @@ def _make_remote(fn: AsyncFn, sub_stage: str, ctx: WorkerContext) -> AsyncFn:
             ``executable``, so naming the function this way makes AsyncFlow's events and the
             Handle's say the same ``sub_stage``.
         ctx: Plain settings the child needs.
+        uses_gpu: The worker was declared with ``resource="gpu"``: record its GPU busy-seconds.
 
     Returns:
         The function AsyncFlow registers as the task.
@@ -116,7 +117,7 @@ def _make_remote(fn: AsyncFn, sub_stage: str, ctx: WorkerContext) -> AsyncFn:
 
     @functools.wraps(fn)
     async def remote_fn(*args: Any, _aeh_attempt: str, **kwargs: Any) -> Any:
-        return await run_payload(fn, args, kwargs, attempt=_aeh_attempt, ctx=ctx)
+        return await run_payload(fn, args, kwargs, attempt=_aeh_attempt, ctx=ctx, uses_gpu=uses_gpu)
 
     remote_fn.__name__ = sub_stage  # wraps copied fn's name; AsyncFlow reports this one
     return remote_fn
@@ -266,7 +267,8 @@ class Handle:
             sub_stage: The worker's name (``prescore``), which is what task ids carry. Same
                 charset. Required, like ``stage``: a stage with no separate parts passes its own
                 name here (``score_designs`` / ``score_designs``).
-            resource: ``cpu`` or ``gpu``, recorded on ``created``.
+            resource: ``cpu`` or ``gpu``, recorded on ``created``. A ``gpu`` worker's
+                ``payload_finish`` also has ``gpu_busy_s``.
             description: What the worker does; documentation for readers, not recorded.
             key: Required. Receives the call's arguments and returns ``(scope, n)``: the candidate
                 and its index in the data, never the call order. Use ``once`` for a worker that
@@ -287,7 +289,7 @@ class Handle:
         def decorate(fn: AsyncFn) -> AsyncFn:  # layer 2: receives the function
             # a) Build the function the Dragon child will run: fn, plus the child-side recording
             #    (restore sys.path, payload_start, fn, payload_finish). Nothing runs yet.
-            remote_fn = _make_remote(fn, sub_stage, self._ctx)
+            remote_fn = _make_remote(fn, sub_stage, self._ctx, uses_gpu=resource == "gpu")
             # b) Register it with AsyncFlow, the same as writing @flow.function_task(...) above it.
             #    Calling af_task(...) later submits it to the backend and returns a future.
             af_task = self._flow.function_task(**asyncflow_kwargs)(remote_fn)

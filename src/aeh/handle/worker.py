@@ -3,8 +3,9 @@
 Each Dragon task runs in a fresh OS process that inherits neither the parent's ``sys.path`` nor
 its log handlers, so ``run_payload`` first restores both. It then writes ``payload_start`` and
 ``payload_finish`` to this process's own event file, with what the payload was given (cores,
-GPUs) and what it used (CPU time, peak memory). A payload that raises is re-raised with
-``STAGE_ERROR_MARKER`` in its message, so the parent can tell it from a worker that died.
+GPUs) and what it used (CPU time, peak memory, and GPU busy-seconds for GPU workers). A payload
+that raises is re-raised with ``STAGE_ERROR_MARKER`` in its message, so the parent can tell it
+from a worker that died.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import resource
 import socket
 import sys
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +27,7 @@ from aeh.contract.ids import AttemptId
 from aeh.observe.events.emitter import Emitter
 from aeh.observe.events.schema import AttrValue, Source, TaskEvent
 from aeh.observe.events.sink import JsonlSink
+from aeh.observe.sources.gpu import gpu_busy
 from aeh.observe.timing.clock import stamp
 
 LOG_FORMAT = "%(asctime)s %(levelname)s [%(processName)s] %(name)s: %(message)s"
@@ -160,6 +163,7 @@ async def run_payload(
     *,
     attempt: str,
     ctx: WorkerContext,
+    uses_gpu: bool = False,
 ) -> Any:
     """Run one payload in this process, recording its start, finish and resource use.
 
@@ -169,6 +173,9 @@ async def run_payload(
         kwargs: Its keyword arguments.
         attempt: The AEH attempt id, e.g. ``t-fold_oligomer-dock1-3-a1``.
         ctx: The run's settings for workers.
+        uses_gpu: True for a worker declared with ``resource="gpu"``: ``payload_finish`` then
+            also has ``gpu_busy_s``, the GPU busy-seconds of the processes the payload started
+            (and ``gpu_error`` when that is None). Other workers get no GPU fields.
 
     ``payload_finish`` has ``raised``: None if ``fn`` returned, else the exception's type name
     (``ValueError``, ``CancelledError``, ...). With ``ctx.observe`` False nothing is written and
@@ -198,9 +205,11 @@ async def run_payload(
     # 3. Record what the payload was given, then run it.
     _emit(emitter, TaskEvent.PAYLOAD_START, attempt, _given())
     user0, sys0, kids0, _, _ = _usage()
+    gpu: dict[str, AttrValue] = {}
     raised: str | None = None
     try:
-        return await fn(*args, **kwargs)
+        with gpu_busy(gpu) if uses_gpu else nullcontext():
+            return await fn(*args, **kwargs)
     except Exception as exc:
         # The payload itself raised: mark it, so the parent can tell it from a worker that died.
         raised = type(exc).__name__
@@ -223,6 +232,7 @@ async def run_payload(
                 "cpu_children_s": round(kids1 - kids0, 3),
                 "rss_peak_self_mb": round(self_peak_mb, 1),
                 "rss_peak_children_mb": round(kids_peak_mb, 1),
+                **gpu,
                 "raised": raised,
             },
         )
