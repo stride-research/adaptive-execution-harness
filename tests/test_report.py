@@ -150,3 +150,23 @@ def test_timeline_rows_follow_pipeline_order_whatever_the_task_order(run: Path) 
     rank = {s: i for i, s in enumerate(loaded.stages)}
     keys = [(rank[r["stage"]], r["phases"][0]["start"]) for r in rows]
     assert keys == sorted(keys)
+
+
+def test_environment_shows_the_manifest_and_every_pipeline_parameter(run: Path) -> None:
+    env = section(build_report(run).sections, "environment")
+    tables = {t.title: {r[0]: r[1] for r in t.rows} for t in env.tables}
+    manifest = tables["Run manifest"]
+    assert manifest["Configuration SHA-256"] == (
+        "201629eeae716120ceba737ba5c33f326c19fee2440f8931d16490bb00dbd194"
+    )
+    assert manifest["Requested: partition"] == "stride-priority"
+    params = tables["Pipeline configuration (config.used.json)"]
+    assert params["fold_seed"] == "20260831" and params["mpnn_force_cpu"] == "true"
+    assert "_README" not in params  # comment keys are left out
+
+
+def test_a_run_without_config_used_says_so(tmp_path: Path) -> None:
+    shutil.copytree(RUNS / "44548", tmp_path / "44548_r0")
+    quality = section(build_report(tmp_path / "44548_r0").sections, "data_quality")
+    problems = [r for t in quality.tables for r in t.rows]
+    assert ["config.used.json", "missing: pipeline parameters unknown"] in problems

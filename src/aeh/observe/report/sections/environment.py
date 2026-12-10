@@ -1,12 +1,16 @@
-"""Environment: where and with what the run executed.
+"""Environment and configuration: where, with what code and with which settings the run executed.
 
-Sources: the Slurm capture (``node.txt``, ``job.txt``) and ``manifest.json`` (backend, commits,
-packages, seeds).
+Sources: the Slurm capture (``node.txt``, ``job.txt``), ``manifest.json`` (backend, commits,
+packages, seeds, the config file's SHA-256, cache state, the Slurm request, the clock) and
+``config.used.json`` (every pipeline parameter the run used; ``_``-prefixed keys are comments
+and are left out, as in the Discord run-start embed).
 """
 
 from __future__ import annotations
 
+import json
 import re
+from typing import Any
 
 from aeh.observe.report.data import RunData
 from aeh.observe.report.section import Cell, Column, Section, Table
@@ -17,8 +21,15 @@ def _field(text: str, key: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _text(value: Any) -> str:
+    """A manifest or config value as table text: scalars as they are, the rest as JSON."""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, sort_keys=True)
+
+
 def build(run: RunData) -> Section:
-    """Node, allocation, backend, code versions and seeds."""
+    """Node, allocation, manifest, code versions, seeds and the pipeline configuration."""
     node, job = run.slurm.get("node.txt", ""), run.slurm.get("job.txt", "")
     m = run.manifest or {}
     rows: list[list[Cell]] = [
@@ -47,14 +58,45 @@ def build(run: RunData) -> Section:
         [[k, v] for k, v in sorted(m.get("versions", {}).get("packages", {}).items())]
         + [[f"seed: {k}", str(v)] for k, v in sorted(m.get("seeds", {}).items())],
     )
+    request = m.get("hardware", {}).get("request", {})
+    manifest_rows: list[list[Cell]] = [
+        ["Configuration letter", m.get("config")],
+        ["Configuration file", m.get("config_name")],
+        ["Configuration SHA-256", m.get("config_sha256")],
+        ["Cache", _text(m["cache"]) if "cache" in m else None],
+        ["Policy", _text(m["policy"]) if "policy" in m else None],
+        ["Backend facts", _text(m.get("backend", {}).get("facts", {}))],
+        ["Clock", m.get("clock_id")],
+        [
+            "Clock resolution (ns)",
+            _text(m["clock_resolution_ns"]) if "clock_resolution_ns" in m else None,
+        ],
+    ]
+    manifest_rows += [[f"Requested: {k}", _text(v)] for k, v in sorted(request.items())]
+    tables = [
+        Table("Node and allocation", [Column("Field"), Column("Value")], rows),
+        Table("Run manifest", [Column("Field"), Column("Value")], manifest_rows),
+        versions,
+        packages,
+    ]
+    if run.config_used is not None:
+        params: list[list[Cell]] = [
+            [k, _text(v)] for k, v in run.config_used.items() if not k.startswith("_")
+        ]
+        tables.append(
+            Table(
+                "Pipeline configuration (config.used.json)",
+                [Column("Parameter"), Column("Value")],
+                params,
+            )
+        )
     return Section(
         id="environment",
-        title="Environment",
+        title="Environment and configuration",
         status="shown",
-        summary="Where the run executed and with which code: the Slurm capture and the manifest.",
-        tables=[
-            Table("Node and allocation", [Column("Field"), Column("Value")], rows),
-            versions,
-            packages,
-        ],
+        summary=(
+            "Where the run executed, with which code and with which settings: the Slurm capture, "
+            "the run manifest and the pipeline configuration file the run used."
+        ),
+        tables=tables,
     )

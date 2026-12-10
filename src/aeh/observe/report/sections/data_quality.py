@@ -16,6 +16,8 @@ def build(run: RunData, sections: list[Section]) -> Section:
         [s.title, g.where.split(": ", 1)[-1], g.status, g.reason] for s in sections for g in s.gaps
     ]
     inputs: list[list[Cell]] = [["events", p] for p in run.event_problems]
+    if run.config_used is None:
+        inputs.append(["config.used.json", "missing: pipeline parameters unknown"])
     if run.manifest is None:
         inputs.append(["manifest.json", "missing: configuration and code versions unknown"])
     if run.allocation is None:

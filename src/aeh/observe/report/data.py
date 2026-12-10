@@ -27,6 +27,7 @@ class RunData:
         run_id: Its name, e.g. ``44594_r0``.
         config: The configuration letter from the manifest (``S``, ``A``, ``H``, ``D``, ``G``).
         manifest: ``manifest.json``, or None if missing.
+        config_used: ``config.used.json``, the pipeline configuration the run used, or None.
         slurm: The Slurm capture's text files by name (``job.txt``, ``node.txt``...).
         events: Every event of the run.
         event_problems: Event files that were cut off or had unparsable lines.
@@ -43,6 +44,7 @@ class RunData:
     run_id: str
     config: str | None
     manifest: dict[str, Any] | None
+    config_used: dict[str, Any] | None
     slurm: dict[str, str]
     events: list[Event]
     event_problems: list[str]
@@ -79,6 +81,8 @@ def load_run(run_dir: Path) -> RunData:
     tasks = list(rebuild_tasks(run.events).values())
     manifest_file = run_dir / "manifest.json"
     manifest = json.loads(manifest_file.read_text()) if manifest_file.exists() else None
+    config_file = run_dir / "config.used.json"
+    config_used = json.loads(config_file.read_text()) if config_file.exists() else None
     slurm_dir = run_dir / SLURM_DIR
     slurm = (
         {p.name: p.read_text() for p in sorted(slurm_dir.glob("*"))} if slurm_dir.is_dir() else {}
@@ -101,6 +105,7 @@ def load_run(run_dir: Path) -> RunData:
         run_id=run_dir.name,
         config=manifest.get("config") if manifest else None,
         manifest=manifest,
+        config_used=config_used,
         slurm=slurm,
         events=run.events,
         event_problems=run.problems,
