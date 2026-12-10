@@ -11,7 +11,9 @@ Files written:
 * ``start``: ``job.txt`` (``scontrol show job -d``: start time, ``AllocTRES``, GPU index),
   ``node.txt`` (``scontrol show node``: ``ThreadsPerCore``, GPU model), ``partition.txt``
   (``scontrol show partition``: ``TRESBillingWeights`` if any) and ``env.txt`` (``SLURM_*``).
-* ``end``: ``end.txt``, the script's exit time in the node's local time.
+* ``end``: ``end.txt``, the script's exit time in the node's local time, and ``cgroup_cpu.stat``,
+  the job cgroup's ``cpu.stat``: CPU used by every process of the job since it started
+  (``usage_usec``), so one read at the end is the whole job's CPU.
 * ``errors.txt``: anything that could not be captured, one line per file, with the reason.
 
 Facts about this cluster a reader must respect (Slurm 24.11.5, job 44256, 2026-12-10):
@@ -21,6 +23,9 @@ Facts about this cluster a reader must respect (Slurm 24.11.5, job 44256, 2026-1
   ``scontrol show config`` fails inside a job, so cluster-wide weights are not captured.
 * ``EndTime`` in ``scontrol show job`` for a running job is the time limit, not the end. The end
   of the provisioning window is ``end.txt``, which matched ``sacct``'s ``End`` to the second.
+* The job's cgroup is ``/sys/fs/cgroup/system.slice/fortran_slurmstepd.scope/job_<id>``, and its
+  ``cpu.stat`` is readable from inside the job: in job 44551, 3 s of busy CPU raised
+  ``usage_usec`` by 3.01 s.
 
 Usage from a batch script::
 
@@ -38,6 +43,7 @@ from pathlib import Path
 from typing import Literal
 
 SLURM_DIR = "slurm"
+CGROUP_FILE = "cgroup_cpu.stat"
 _TIMEOUT_S = 30
 
 
@@ -65,6 +71,35 @@ def _scontrol(*args: str) -> tuple[str | None, str | None]:
     return done.stdout, None
 
 
+def _job_cpu_stat(
+    own: Path = Path("/proc/self/cgroup"), root: Path = Path("/sys/fs/cgroup")
+) -> tuple[str | None, str | None]:
+    """Read the job cgroup's ``cpu.stat``. Never raises.
+
+    This process sits in ``.../job_<id>/step_<n>/user/task_<k>``; the job's own cgroup is the part
+    before ``/step_``, and it counts the CPU of every step and process of the job.
+
+    Args:
+        own: This process's cgroup file (a parameter for tests).
+        root: Where the cgroup tree is mounted (a parameter for tests).
+
+    Returns:
+        ``(text, None)`` on success, ``(None, reason)`` otherwise.
+    """
+    try:
+        path = (
+            own.read_text().split("::", 1)[-1].strip()
+        )  # "0::/system.slice/.../job_44551/step_0/..."
+    except OSError as err:
+        return None, f"{CGROUP_FILE}: {err}"
+    if "/step_" not in path:
+        return None, f"{CGROUP_FILE}: not inside a Slurm job cgroup ({path})"
+    try:
+        return (root / path[: path.index("/step_")].lstrip("/") / "cpu.stat").read_text(), None
+    except OSError as err:
+        return None, f"{CGROUP_FILE}: {err}"
+
+
 def capture(run_dir: Path, phase: Literal["start", "end"]) -> None:
     """Write Slurm's view of this job under ``<run_dir>/slurm/``. Never raises.
 
@@ -75,11 +110,17 @@ def capture(run_dir: Path, phase: Literal["start", "end"]) -> None:
     out = Path(run_dir) / SLURM_DIR
     out.mkdir(parents=True, exist_ok=True)
 
+    errors: list[str] = []
     if phase == "end":
         (out / "end.txt").write_text(datetime.now().isoformat(timespec="seconds") + "\n")
+        text, why = _job_cpu_stat()
+        if text is None:
+            errors.append(str(why))
+        else:
+            (out / CGROUP_FILE).write_text(text)
+        _write_errors(out, errors)
         return
 
-    errors: list[str] = []
     job_id = os.environ.get("SLURM_JOB_ID")
     if not job_id:
         errors.append("job.txt: not running under Slurm (no SLURM_JOB_ID)")
@@ -98,6 +139,11 @@ def capture(run_dir: Path, phase: Literal["start", "end"]) -> None:
                 errors.append(f"{name}: {why}")
             else:
                 (out / name).write_text(text)
+    _write_errors(out, errors)
+
+
+def _write_errors(out: Path, errors: list[str]) -> None:
+    """Append what could not be captured to ``errors.txt``, one line each."""
     if errors:
         with (out / "errors.txt").open("a") as fh:
             fh.write("\n".join(errors) + "\n")

@@ -58,3 +58,42 @@ def read_events(path: Path) -> ReadResult:
                 if not torn:
                     bad.append(number)
     return ReadResult(events=events, incomplete=torn, bad_lines=bad)
+
+
+@dataclass(frozen=True, config=ConfigDict(strict=True))
+class RunEvents:
+    """Every event of one run, read from its events directory.
+
+    Attributes:
+        events: The events of all files, file by file in name order.
+        problems: One line per file that was cut off or had unparsable lines, e.g.
+            ``worker-fortran-123.jsonl: incomplete, unparsable lines [7]``.
+    """
+
+    events: list[Event]
+    problems: list[str]
+
+
+def read_run_events(events_dir: Path) -> RunEvents:
+    """Read every ``*.jsonl`` file of a run: the parent's and one per worker process.
+
+    Args:
+        events_dir: The run's ``events`` directory.
+
+    Returns:
+        All the events, and what was wrong with any file.
+
+    Raises:
+        FileNotFoundError: If ``events_dir`` is not a directory.
+    """
+    if not events_dir.is_dir():
+        raise FileNotFoundError(f"no events directory at {events_dir}")
+    events: list[Event] = []
+    problems: list[str] = []
+    for path in sorted(events_dir.glob("*.jsonl")):
+        result = read_events(path)
+        events += result.events
+        if result.incomplete or result.bad_lines:
+            cut = "incomplete, " if result.incomplete else ""
+            problems.append(f"{path.name}: {cut}unparsable lines {result.bad_lines}")
+    return RunEvents(events=events, problems=problems)

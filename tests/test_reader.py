@@ -115,3 +115,10 @@ def test_a_v1_event_file_is_reported_as_unreadable_not_half_read(tmp_path: Path)
     path.write_text(v1 + v1.replace('"e1"', '"e2"').replace('"counter": 0', '"counter": 1'))
     result = read_events(path)
     assert result.events == [] and result.bad_lines == [1, 2]
+
+
+def test_a_missing_events_directory_is_an_error(tmp_path: Path) -> None:
+    from aeh.observe.events.reader import read_run_events
+
+    with pytest.raises(FileNotFoundError, match="no events directory"):
+        read_run_events(tmp_path / "events")
