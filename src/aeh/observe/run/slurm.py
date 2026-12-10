@@ -299,6 +299,15 @@ def read_allocation(run_dir: Path) -> Allocation:
             policy = fact(f"TRESBillingWeights={weights}", f"partition.txt ({part_label})")
         elif cluster:
             policy = fact(f"TRESBillingWeights={cluster[1]}", "config.txt (cluster-wide)")
+        elif config is None:
+            # Only the partition was checked: a cluster-wide setting cannot be ruled out.
+            reason = missing("config.txt").reason or "config.txt was not captured"
+            policy = Fact(
+                Status.INCOMPLETE,
+                f"no TRESBillingWeights on the partition ({part_label})",
+                source=f"partition.txt ({part_label})",
+                reason=f"cluster-wide weights unknown: {reason}",
+            )
         else:
             policy = fact(
                 "no TRESBillingWeights: Slurm's default, billing = allocated CPUs",

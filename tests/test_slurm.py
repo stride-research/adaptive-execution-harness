@@ -56,6 +56,19 @@ def test_with_no_billing_weights_the_policy_says_so_and_names_its_source(tmp_pat
     assert "stride-priority" in (policy.source or "")
 
 
+def test_without_the_cluster_config_no_weights_is_only_known_for_the_partition(
+    tmp_path: Path,
+) -> None:
+    # Job 44256: scontrol show config exited 1 inside the job, so only the partition was checked.
+    run = run_dir_with(tmp_path, "gpu_run", drop=("config.txt",))
+    (run / SLURM_DIR / "errors.txt").write_text("config.txt: scontrol show config exited 1: \n")
+    policy = read_allocation(run).billing_policy
+    assert policy.status is Status.INCOMPLETE
+    assert "partition" in str(policy.value)
+    assert "config.txt" in (policy.reason or "")
+    assert read_allocation(run).billing.value == 64  # the billed amount itself is still known
+
+
 def test_billing_weights_are_recorded_as_the_policy_when_set(tmp_path: Path) -> None:
     a = read_allocation(run_dir_with(tmp_path, "cpu_only"))
     assert a.billing_policy.value == "TRESBillingWeights=CPU=1.0,Mem=0.25G,GRES/gpu=8.0"
