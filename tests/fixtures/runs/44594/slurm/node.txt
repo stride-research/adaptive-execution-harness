@@ -1,0 +1,17 @@
+NodeName=fortran Arch=x86_64 CoresPerSocket=128 
+   CPUAlloc=76 CPUEfctv=512 CPUTot=512 CPULoad=20.15
+   AvailableFeatures=(null)
+   ActiveFeatures=(null)
+   Gres=gpu:rtx6000bb:2
+   NodeAddr=10.205.20.32 NodeHostName=fortran Version=24.11.5
+   OS=Linux 6.17.2-1-pve #1 SMP PREEMPT_DYNAMIC PMX 6.17.2-1 (2025-10-21T11:55Z) 
+   RealMemory=756000 AllocMem=245760 FreeMem=207145 Sockets=2 Boards=1
+   State=MIXED+PLANNED ThreadsPerCore=2 TmpDisk=0 Weight=1 Owner=N/A MCS_label=N/A
+   Partitions=cpu,gpu,interactive,gpu-dev,stride-priority,biostructure-fortran 
+   BootTime=2026-10-16T23:56:49 SlurmdStartTime=2026-12-07T16:25:56
+   LastBusyTime=2026-12-02T15:00:19 ResumeAfterTime=None
+   CfgTRES=cpu=512,mem=756000M,billing=512,gres/gpu=2
+   AllocTRES=cpu=76,mem=240G,gres/gpu=2
+   CurrentWatts=0 AveWatts=0
+   
+

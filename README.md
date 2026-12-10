@@ -8,3 +8,27 @@
 - Branches carry a category prefix (`feat/...`, `refactor/...`).
 - No em dashes in code, comments, docs or commit messages.
 - Prefer explicit error handling over broad `try/except`.
+
+## Run report
+
+Every run directory (`events/`, `slurm/`, `manifest.json`) can be turned into one page:
+
+```bash
+python -m aeh.observe.report <run_dir>            # report.html (loads Plotly from a CDN) + report.json
+python -m aeh.observe.report <run_dir> --offline  # embeds Plotly; needs the extra: aeh[report]
+```
+
+`report.json` holds the same content as data, with a `schema_version`, for cross-run comparisons.
+
+Sections, in order: summary, environment, cost, cost by stage, timeline, concurrency, GPU per task,
+stages, attempts, observation overhead (placeholder), validation (placeholder), data quality.
+Every configuration gets the same sections; one that does not apply to a run says so instead of
+disappearing, and every value that is not plainly measured is listed in data quality with its
+reason, never shown as zero.
+
+Code: `src/aeh/observe/report/`. `data.py` loads a run once (`RunData`); each module in
+`sections/` is a `build(run) -> Section` returning tiles, tables and figures as data; `render.py`
+(with `report.css` and `report.js`) draws them. **To add a section:** write a new module in
+`sections/` with a `build` function and add it to `SECTIONS` in `sections/__init__.py`. If its
+chart needs a new kind of drawing, add a recipe to `report.js` and its name to `Figure.kind`; bump
+`SCHEMA_VERSION` in `build.py` when a section's id or a table's columns change meaning.

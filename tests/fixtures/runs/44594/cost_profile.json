@@ -1,0 +1,97 @@
+{
+  "allocation": {
+    "cpus": 64,
+    "gpus": 1,
+    "window_s": 246.0,
+    "job_cpu_s": 1103.889137
+  },
+  "event_problems": [],
+  "cpu_allocated_s": {
+    "status": "measured",
+    "value": 15744.0,
+    "unit": "s",
+    "reason": null,
+    "basis": null,
+    "scope": "run"
+  },
+  "cpu_payloads_s": {
+    "status": "measured",
+    "value": 997.754,
+    "unit": "s",
+    "reason": null,
+    "basis": null,
+    "scope": "run"
+  },
+  "cpu_job_s": {
+    "status": "measured",
+    "value": 1103.889,
+    "unit": "s",
+    "reason": null,
+    "basis": null,
+    "scope": "run"
+  },
+  "cpu_outside_payloads_s": {
+    "status": "measured",
+    "value": 106.135,
+    "unit": "s",
+    "reason": null,
+    "basis": null,
+    "scope": "run"
+  },
+  "cpu_idle_s": {
+    "status": "measured",
+    "value": 14640.111,
+    "unit": "s",
+    "reason": null,
+    "basis": null,
+    "scope": "run"
+  },
+  "cpu_utilization": {
+    "status": "measured",
+    "value": 0.07,
+    "unit": "ratio",
+    "reason": null,
+    "basis": null,
+    "scope": "run"
+  },
+  "gpu_allocated_s": {
+    "status": "measured",
+    "value": 246.0,
+    "unit": "s",
+    "reason": null,
+    "basis": null,
+    "scope": "run"
+  },
+  "gpu_busy_s": {
+    "status": "measured",
+    "value": 57.816,
+    "unit": "s",
+    "reason": null,
+    "basis": null,
+    "scope": "run"
+  },
+  "gpu_idle_s": {
+    "status": "measured",
+    "value": 188.184,
+    "unit": "s",
+    "reason": null,
+    "basis": null,
+    "scope": "run"
+  },
+  "gpu_utilization": {
+    "status": "measured",
+    "value": 0.235,
+    "unit": "ratio",
+    "reason": null,
+    "basis": null,
+    "scope": "run"
+  },
+  "average_concurrency": {
+    "status": "measured",
+    "value": 3.025,
+    "unit": "tasks",
+    "reason": null,
+    "basis": null,
+    "scope": "run"
+  }
+}

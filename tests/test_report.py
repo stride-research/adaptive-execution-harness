@@ -1,0 +1,152 @@
+"""Tests for the run report, on job 44594's real run directory (and 44548's, which has no manifest).
+
+The section list is the report's contract: every configuration gets the same sections in the same
+order, and a later cross-run comparison reads them from report.json.
+"""
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from aeh.observe.report.build import SCHEMA_VERSION, build_report, write_report
+from aeh.observe.report.render import PLOTLY_CDN
+from aeh.observe.report.section import Section
+
+RUNS = Path(__file__).parent / "fixtures" / "runs"
+ORDER = [
+    "summary",
+    "environment",
+    "cost",
+    "cost_by_stage",
+    "timeline",
+    "concurrency",
+    "gpu",
+    "stages",
+    "attempts",
+    "overhead",
+    "validation",
+    "data_quality",
+]
+
+
+@pytest.fixture
+def run(tmp_path: Path) -> Path:
+    shutil.copytree(RUNS / "44594", tmp_path / "44594_r0")
+    return tmp_path / "44594_r0"
+
+
+def section(sections: list[Section], sid: str) -> Section:
+    (found,) = [s for s in sections if s.id == sid]
+    return found
+
+
+def test_every_report_has_the_same_sections_in_the_same_order(run: Path) -> None:
+    report = build_report(run)
+    assert [s.id for s in report.sections] == ORDER
+    assert (report.schema_version, report.run_id, report.config) == (
+        SCHEMA_VERSION,
+        "44594_r0",
+        "S",
+    )
+
+
+def test_overhead_and_validation_are_placeholders_until_built(run: Path) -> None:
+    sections = build_report(run).sections
+    assert section(sections, "overhead").status == "placeholder"
+    assert section(sections, "validation").status == "placeholder"
+
+
+def test_the_summary_headline_numbers(run: Path) -> None:
+    tiles = {t.label: t.value for t in section(build_report(run).sections, "summary").tiles}
+    assert tiles["Configuration"] == "S"
+    assert tiles["CPU utilization"] == 0.07  # 1103.9 of 15744 CPU-s
+    assert tiles["GPU utilization"] == 0.235  # 57.8 of 246 GPU-s
+    assert tiles["Tasks"] == 24
+
+
+def test_cost_by_stage_puts_all_gpu_time_on_fold(run: Path) -> None:
+    table = section(build_report(run).sections, "cost_by_stage").tables[0]
+    rows = {r[0]: r for r in table.rows}
+    assert list(rows) == [
+        "dock",
+        "geometry",
+        "select",
+        "design",
+        "score_designs",
+        "rosetta",
+        "fold",
+        "export",
+    ]  # pipeline order, by first payload start
+    assert rows["fold"][5] == 100.0  # share of GPU busy
+    assert rows["dock"][4] is None  # no GPU task: blank, not 0
+
+
+def test_the_timeline_has_one_row_per_attempt_with_its_phases(run: Path) -> None:
+    fig = section(build_report(run).sections, "timeline").figures[0]
+    rows = fig.data["rows"]
+    assert len(rows) == 24
+    fold = next(r for r in rows if r["label"] == "fold_oligomer-dock1-0")
+    assert [p["name"] for p in fold["phases"]] == ["waiting", "running", "returning"]
+    assert all(p["end"] >= p["start"] for r in rows for p in r["phases"])
+
+
+def test_concurrency_peaks_at_the_eight_prescore_tasks(run: Path) -> None:
+    tiles = {t.label: t.value for t in section(build_report(run).sections, "concurrency").tiles}
+    assert tiles["Peak"] == 8
+
+
+def test_gpu_per_task_lists_the_four_folds(run: Path) -> None:
+    table = section(build_report(run).sections, "gpu").tables[0]
+    assert len(table.rows) == 4
+    assert round(sum(float(r[2]) for r in table.rows if r[2] is not None), 3) == 57.816
+
+
+def test_s_shows_no_coordinator_only_phases(run: Path) -> None:
+    attempts = section(build_report(run).sections, "attempts")
+    names = [c.name for c in attempts.tables[1].columns]
+    assert "Finish to terminal" in names and "Ready wait" not in names
+    assert attempts.gaps == []
+
+
+def test_a_run_without_manifest_still_reports_and_says_what_is_missing(tmp_path: Path) -> None:
+    shutil.copytree(RUNS / "44548", tmp_path / "44548_r0")
+    report = build_report(tmp_path / "44548_r0")
+    assert report.config is None
+    assert [s.id for s in report.sections] == ORDER
+    quality = section(report.sections, "data_quality")
+    problems = [r for t in quality.tables for r in t.rows]
+    assert ["manifest.json", "missing: configuration and code versions unknown"] in problems
+    assert any("cgroup" in str(r[-1]) for r in problems)  # 44548 predates the cgroup capture
+
+
+def test_write_report_writes_the_page_and_its_data(run: Path) -> None:
+    html_path, json_path = write_report(run)
+    page = html_path.read_text()
+    assert page.startswith("<!doctype html>") and "plotly.js-dist-min@2.35.2" in page
+    for sid in ORDER:
+        assert f'id="{sid}"' in page
+    data = json.loads(json_path.read_text())
+    assert data["schema_version"] == SCHEMA_VERSION
+    assert [s["id"] for s in data["sections"]] == ORDER
+
+
+def test_offline_embeds_the_chart_library(run: Path) -> None:
+    html_path, _ = write_report(run, offline=True)
+    page = html_path.read_text()
+    assert f'<script src="{PLOTLY_CDN}">' not in page and len(page) > 1_000_000
+
+
+def test_timeline_rows_follow_pipeline_order_whatever_the_task_order(run: Path) -> None:
+    import dataclasses
+
+    from aeh.observe.report.data import load_run
+    from aeh.observe.report.sections import timeline
+
+    loaded = load_run(run)
+    shuffled = dataclasses.replace(loaded, tasks=list(reversed(loaded.tasks)))
+    rows = timeline.build(shuffled).figures[0].data["rows"]
+    rank = {s: i for i, s in enumerate(loaded.stages)}
+    keys = [(rank[r["stage"]], r["phases"][0]["start"]) for r in rows]
+    assert keys == sorted(keys)

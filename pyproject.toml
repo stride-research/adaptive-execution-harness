@@ -10,6 +10,11 @@ dependencies = [
     "pydantic>=2.14.1",
 ]
 
+[project.optional-dependencies]
+report = [
+    "plotly>=5.20",
+]
+
 [dependency-groups]
 dev = [
     "hypothesis>=6.170.27",

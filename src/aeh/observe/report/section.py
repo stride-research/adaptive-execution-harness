@@ -1,0 +1,154 @@
+"""The one shape every report section returns: tiles, tables, figures, notes, and its gaps.
+
+A section is data, not HTML: ``render.py`` turns it into the page and ``report.json`` keeps it as
+it is, so a later cross-run comparison can read the same numbers without re-deriving them.
+"""
+
+from __future__ import annotations
+
+from dataclasses import field
+from typing import Any, Literal
+
+from pydantic import ConfigDict
+from pydantic.dataclasses import dataclass
+
+from aeh.observe.measures.status import Measurement, Status
+
+_STRICT = ConfigDict(strict=True)
+
+Cell = str | int | float | None
+SectionStatus = Literal["shown", "placeholder", "not_applicable"]
+
+
+@dataclass(frozen=True, config=_STRICT)
+class Tile:
+    """A headline number.
+
+    Attributes:
+        label: What it is, e.g. ``CPU utilization``.
+        value: The number, or None when it could not be measured.
+        unit: How to show ``value``: ``s``, ``%``, ``ratio``, ``tasks`` or ``text``.
+        detail: One short line under the number, e.g. ``1104 of 15744 CPU-s``.
+    """
+
+    label: str
+    value: Cell
+    unit: str
+    detail: str = ""
+
+
+@dataclass(frozen=True, config=_STRICT)
+class Column:
+    """A table column: its header and how to show its numbers (``s``, ``%``, ``ratio``...)."""
+
+    name: str
+    unit: str | None = None
+
+
+@dataclass(frozen=True, config=_STRICT)
+class Table:
+    """Rows of cells under named columns. None cells are gaps, listed in Data quality."""
+
+    title: str
+    columns: list[Column]
+    rows: list[list[Cell]]
+
+
+@dataclass(frozen=True, config=_STRICT)
+class Figure:
+    """A chart, as data. ``kind`` picks the drawing recipe in ``render.py``.
+
+    Attributes:
+        kind: ``timeline``, ``step``, ``bars``, ``split`` or ``overlay``.
+        title: Shown above the chart.
+        data: What the recipe needs; each section documents its own.
+        caption: How to read the chart, in one or two sentences.
+    """
+
+    kind: Literal["timeline", "step", "bars", "split", "overlay"]
+    title: str
+    data: dict[str, Any]
+    caption: str
+
+
+@dataclass(frozen=True, config=_STRICT)
+class Gap:
+    """A value the section could not show as measured, and why."""
+
+    where: str
+    status: str
+    reason: str
+
+
+@dataclass(frozen=True, config=_STRICT)
+class Section:
+    """One part of the report.
+
+    Attributes:
+        id: Stable identifier, also the anchor in the page (``cost``, ``timeline``...).
+        title: Heading.
+        status: ``shown``; ``placeholder`` (not built yet); ``not_applicable`` to this run.
+        summary: What the section shows and where its numbers come from, in plain words.
+        tiles: Headline numbers.
+        tables: Tables.
+        figures: Charts.
+        notes: Extra remarks.
+        gaps: Values that were not measured, with their reasons.
+    """
+
+    id: str
+    title: str
+    status: SectionStatus
+    summary: str
+    tiles: list[Tile] = field(default_factory=list)
+    tables: list[Table] = field(default_factory=list)
+    figures: list[Figure] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    gaps: list[Gap] = field(default_factory=list)
+
+
+def value_of(m: Measurement, where: str, gaps: list[Gap]) -> float | None:
+    """A measurement's value for a table cell; a gap is recorded unless it is plainly measured.
+
+    An ``incomplete`` value is kept (it is a lower bound) and still recorded as a gap.
+
+    Args:
+        m: The measurement.
+        where: What the value is, for the Data quality list, e.g. ``cost: cpu_job_s``.
+        gaps: The section's list of gaps, appended to.
+
+    Returns:
+        The value, or None.
+    """
+    if m.status is not Status.MEASURED:
+        gaps.append(Gap(where=where, status=m.status.value, reason=m.reason or ""))
+    return None if m.value is None else float(m.value)
+
+
+def show(value: Cell, unit: str | None) -> str:
+    """Format a value for the page: ``s`` seconds, ``ratio`` and ``%`` as percent, ``n/a`` if None.
+
+    Args:
+        value: The value.
+        unit: How to show it.
+
+    Returns:
+        The text.
+    """
+    if value is None:
+        return "n/a"
+    if isinstance(value, str):
+        return value
+    if unit == "ratio":
+        return f"{100 * value:.1f} %"
+    if unit == "%":
+        return f"{value:.1f} %"
+    if unit == "s":
+        return f"{value:,.1f} s" if abs(value) >= 10 else f"{value:.2f} s"
+    if unit == "per s":
+        return f"{value:.3g} /s"
+    if isinstance(value, int):
+        return f"{value:,}" if unit == "count" else str(value)
+    if unit in ("count", "tasks") and float(value).is_integer():
+        return f"{int(value)}"
+    return f"{value:,.2f}"

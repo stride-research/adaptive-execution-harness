@@ -1,0 +1,72 @@
+{
+  "backend": {
+    "facts": {},
+    "name": "DragonExecutionBackendV1"
+  },
+  "cache": {
+    "cache": "unknown",
+    "warmup": false
+  },
+  "clock_id": "fortran:293a40bd-1925-483c-b5dd-221427084da5",
+  "clock_resolution_ns": 1,
+  "config": "S",
+  "config_name": "config.json",
+  "config_sha256": "201629eeae716120ceba737ba5c33f326c19fee2440f8931d16490bb00dbd194",
+  "hardware": {
+    "host": "fortran",
+    "request": {
+      "account": "stride",
+      "cpus_per_task": "8",
+      "gpus_on_node": "1",
+      "mem_per_node_mb": "98304",
+      "nodes": "1",
+      "partition": "stride-priority",
+      "qos": "stride-priority-qos"
+    },
+    "slurm_job_id": "44594"
+  },
+  "policy": {},
+  "seeds": {
+    "fold_seed": 20260831,
+    "rosetta_seed": 20260831
+  },
+  "versions": {
+    "checkouts": {
+      "CageFlow": {
+        "root": "/home/javidsegura/software/CageFlow",
+        "sha": "bfcef11574d9c515c7c3ce698543f4de00d00e73",
+        "state": "clean"
+      },
+      "ProteinBuilder": {
+        "root": "/home/javidsegura/software/ProteinBuilder",
+        "sha": "none",
+        "state": "not-a-git-checkout"
+      },
+      "ProteinMPNN": {
+        "root": "/home/javidsegura/software/ProteinMPNN",
+        "sha": "8907e6671bfbfc92303b5f79c4b5e6ce47cdef57",
+        "state": "clean"
+      },
+      "aeh": {
+        "root": "/home/javidsegura/software/adaptive-execution-harness",
+        "sha": "a15187a06aed3efba3ad394d1c6054bbd8924cb5",
+        "state": "clean"
+      },
+      "cnio_usecase": {
+        "root": "/home/javidsegura/software/cnio_usecase",
+        "sha": "a0ab9606ed9b3d3480420923c3e97406219f5a94",
+        "state": "clean"
+      },
+      "localcolabfold": {
+        "root": "/home/javidsegura/software/localcolabfold_install/localcolabfold",
+        "sha": "none",
+        "state": "not-a-git-checkout"
+      }
+    },
+    "packages": {
+      "dragonhpc": "0.14.1",
+      "radical.asyncflow": null,
+      "rhapsody-py": null
+    }
+  }
+}
