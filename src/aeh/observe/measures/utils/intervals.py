@@ -13,6 +13,9 @@ from collections import defaultdict
 from aeh.observe.events.schema import Event
 from aeh.observe.measures.status import Measurement, Status
 
+# t_mono is in nanoseconds (time.monotonic_ns); dividing by this turns a difference into seconds.
+NS_PER_S = 1_000_000_000
+
 
 def interval(start: Event, end: Event) -> Measurement:
     """Measure the time from ``start`` to ``end``.
@@ -36,7 +39,7 @@ def interval(start: Event, end: Event) -> Measurement:
         nanos = end.t_mono - start.t_mono
         if nanos < 0:
             return Measurement(Status.INVALID, reason="end is before start on the same clock")
-        return Measurement(Status.MEASURED, nanos / 1e9, "s", basis="monotonic")
+        return Measurement(Status.MEASURED, nanos / NS_PER_S, "s", basis="monotonic")
     if start.host != end.host or start.t_utc is None or end.t_utc is None:
         return Measurement(Status.NOT_COLLECTED, reason="no shared clock")
     seconds = (end.t_utc - start.t_utc).total_seconds()

@@ -7,6 +7,7 @@ from collections.abc import Iterable
 
 from aeh.observe.measures.status import Measurement, Status
 from aeh.observe.measures.utils.gap import gap
+from aeh.observe.measures.utils.intervals import NS_PER_S
 from aeh.observe.measures.utils.payloads import GroupBy, mono, one_clock, payloads
 from aeh.observe.state.task import Task
 
@@ -38,9 +39,9 @@ def cross_stage_overlap_s(tasks: Iterable[Task], by: GroupBy = "stage") -> Measu
     if not items:
         return gap(Status.NOT_COLLECTED, "no payload recorded", "run")
     events = [e for p in items for e in (p.start, p.finish) if e is not None]
-    problem = one_clock(events)
-    if problem is not None:
-        return gap(*problem, scope="run")
+    clock_error = one_clock(events)
+    if clock_error is not None:
+        return gap(*clock_error, scope="run")
 
     # Each finished payload becomes two edges: its start adds 1 to its group's running count and
     # its finish takes 1 away. For fold 0-10 s and rosetta 5-15 s the edges are
@@ -69,5 +70,5 @@ def cross_stage_overlap_s(tasks: Iterable[Task], by: GroupBy = "stage") -> Measu
     unfinished = sum(1 for p in items if p.finish is None)
     if unfinished:
         reason = f"{unfinished} of {len(items)} attempts never finished: a lower bound"
-        return gap(Status.INCOMPLETE, reason, "run", overlap_ns / 1e9 if edges else None)
-    return Measurement(Status.MEASURED, overlap_ns / 1e9, "s", basis="monotonic", scope="run")
+        return gap(Status.INCOMPLETE, reason, "run", overlap_ns / NS_PER_S if edges else None)
+    return Measurement(Status.MEASURED, overlap_ns / NS_PER_S, "s", basis="monotonic", scope="run")

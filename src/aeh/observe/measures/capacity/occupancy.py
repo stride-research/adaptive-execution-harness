@@ -6,6 +6,7 @@ from collections.abc import Iterable
 
 from aeh.observe.measures.status import Measurement, Status
 from aeh.observe.measures.utils.gap import gap
+from aeh.observe.measures.utils.intervals import NS_PER_S
 from aeh.observe.measures.utils.payloads import mono, one_clock, payloads
 from aeh.observe.state.task import Task
 
@@ -48,11 +49,13 @@ def worker_slot_occupancy(
     items = payloads(tasks)
     if not items:
         return gap(Status.NOT_COLLECTED, "no payload recorded", "run")
-    problem = one_clock([e for p in items for e in (p.start, p.finish) if e is not None])
-    if problem is not None:
-        return gap(*problem, scope="run")
+    clock_error = one_clock([e for p in items for e in (p.start, p.finish) if e is not None])
+    if clock_error is not None:
+        return gap(*clock_error, scope="run")
 
-    occupied_s = sum((mono(p.finish) - mono(p.start)) / 1e9 for p in items if p.finish is not None)
+    occupied_s = sum(
+        (mono(p.finish) - mono(p.start)) / NS_PER_S for p in items if p.finish is not None
+    )
     ratio = occupied_s / (slots * provisioned_s)
     if ratio > 1:
         return gap(

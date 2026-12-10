@@ -40,9 +40,9 @@ def stage_execution_span_s(tasks: Iterable[Task], group: str, by: GroupBy = "sta
         return gap(Status.NOT_COLLECTED, f"no payload recorded for {by} {group}", "stage")
     starts = [p.start for p in items]
     finishes = [p.finish for p in items if p.finish is not None]
-    problem = one_clock(starts + finishes)
-    if problem is not None:
-        return gap(*problem, scope="stage")
+    clock_error = one_clock(starts + finishes)
+    if clock_error is not None:
+        return gap(*clock_error, scope="stage")
     if not finishes:
         return gap(Status.INCOMPLETE, f"no attempt of {by} {group} finished its payload", "stage")
     span = replace(interval(min(starts, key=mono), max(finishes, key=mono)), scope="stage")
