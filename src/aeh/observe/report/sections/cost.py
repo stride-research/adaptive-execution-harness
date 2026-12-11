@@ -7,40 +7,72 @@ CPU-second costs one CPU-second. CPU and GPU are never added together.
 from __future__ import annotations
 
 from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Column, Figure, Gap, Section, Table, show, value_of
+from aeh.observe.report.section import (
+    Cell,
+    Column,
+    Figure,
+    Gap,
+    Section,
+    Table,
+    not_drawn,
+    value_of,
+)
 
-# (field on CostProfile, label, unit, meaning)
-_ROWS = [
-    ("cpu_allocated_s", "CPU allocated", "s", "CPUs x allocation window"),
-    ("cpu_payloads_s", "CPU used in tasks", "s", "user + system + children, summed over payloads"),
-    ("cpu_job_s", "CPU used by the job", "s", "every process of the job (its cgroup)"),
+# The table's rows as a tree: (field on CostProfile, label, depth, parent field, meaning).
+# Each row's share is of the allocation and of its parent row; children add up to their parent.
+_TREE = [
+    ("cpu_allocated_s", "CPU allocated", 0, None, "CPUs x allocation window"),
+    ("cpu_job_s", "used by the job", 1, "cpu_allocated_s", "every process of the job (its cgroup)"),
+    ("cpu_payloads_s", "inside tasks", 2, "cpu_job_s", "user + system + children of payloads"),
     (
         "cpu_outside_payloads_s",
-        "CPU outside tasks",
-        "s",
+        "outside tasks",
+        2,
+        "cpu_job_s",
         "parent, AsyncFlow, Dragon, AEH, start-up",
     ),
-    ("cpu_idle_s", "CPU idle", "s", "allocated minus used by the job"),
-    ("cpu_utilization", "CPU utilization", "ratio", "used by the job over allocated"),
-    ("gpu_allocated_s", "GPU allocated", "s", "GPUs x allocation window"),
-    ("gpu_busy_s", "GPU busy", "s", "a kernel of a GPU task was running (accounting mode)"),
-    ("gpu_idle_s", "GPU idle", "s", "allocated minus busy"),
-    ("gpu_utilization", "GPU utilization", "ratio", "busy over allocated"),
+    ("cpu_idle_s", "idle", 1, "cpu_allocated_s", "allocated minus used by the job"),
+    ("gpu_allocated_s", "GPU allocated", 0, None, "GPUs x allocation window"),
+    ("gpu_busy_s", "busy", 1, "gpu_allocated_s", "a GPU task's kernel was running"),
+    ("gpu_idle_s", "idle", 1, "gpu_allocated_s", "allocated minus busy"),
 ]
+_INDENT = "\u2003\u2003"
+_CPU_TITLE = "CPU time: allocated, split by use"
+_GPU_TITLE = (
+    "GPU time: allocated, split by use"  # two em spaces per level (keeps the tree visible in HTML)
+)
 
 
 def build(run: RunData) -> Section:
     """The cost profile as a table, and one split bar each for CPU and GPU time."""
     gaps: list[Gap] = []
     c = run.cost
-    values = {f: value_of(getattr(c, f), f"cost: {f}", gaps) for f, _, _, _ in _ROWS}
+    fields = [f for f, _, _, _, _ in _TREE] + ["cpu_utilization", "gpu_utilization"]
+    values = {f: value_of(getattr(c, f), f"cost: {f}", gaps) for f in fields}
+    rows: list[list[Cell]] = []
+    for f, label, depth, parent, meaning in _TREE:
+        top = "cpu_allocated_s" if f.startswith("cpu") else "gpu_allocated_s"
+        rows.append(
+            [
+                _INDENT * depth + ("\u2514 " if depth else "") + label,
+                values[f],
+                _share(values[f], values[top]),
+                _share(values[f], values[parent]) if parent else "",  # a root has no parent
+                getattr(c, f).status.value,
+                meaning,
+            ]
+        )
     table = Table(
         "Cost profile",
-        [Column("Figure"), Column("Value"), Column("Status"), Column("Meaning")],
-        [  # mixed units in one column, so values are formatted here; numbers: cost_profile.json
-            [label, show(values[f], unit), getattr(c, f).status.value, meaning]
-            for f, label, unit, meaning in _ROWS
+        [
+            Column("Figure"),
+            Column("Seconds", "s"),
+            Column("Share of allocated", "%"),
+            Column("Share of parent", "%"),
+            Column("Status"),
+            Column("Meaning"),
         ],
+        rows,
     )
     figures = []
     if values["cpu_allocated_s"] is not None and values["cpu_payloads_s"] is not None:
@@ -57,17 +89,19 @@ def build(run: RunData) -> Section:
         figures.append(
             Figure(
                 "split",
-                "CPU time: allocated, split by use",
+                _CPU_TITLE,
                 {"segments": segments, "total": values["cpu_allocated_s"], "unit": "CPU-s"},
                 "The bar is the whole allocation; each part is a share of it.",
             )
         )
+    else:
+        figures.append(not_drawn("split", _CPU_TITLE, "CPU allocation or task CPU not measured"))
     if values["gpu_allocated_s"] is not None and values["gpu_busy_s"] is not None:
         idle = values["gpu_idle_s"]
         figures.append(
             Figure(
                 "split",
-                "GPU time: allocated, split by use",
+                _GPU_TITLE,
                 {
                     "segments": [{"name": "busy", "value": values["gpu_busy_s"], "slot": 1}]
                     + ([{"name": "idle", "value": idle, "slot": 0}] if idle is not None else []),
@@ -78,15 +112,25 @@ def build(run: RunData) -> Section:
                 "GPU without computing.",
             )
         )
+    else:
+        reason = c.gpu_allocated_s.reason or c.gpu_busy_s.reason or "GPU time not measured"
+        figures.append(not_drawn("split", _GPU_TITLE, reason))
     return Section(
         id="cost",
         title="Cost",
         status="shown",
         summary=(
-            "What the run held (the Slurm allocation), what it used, and what sat idle. CPU and "
-            "GPU are kept apart; one allocated second costs one second (no charging policy)."
+            "What the run held (the Slurm allocation), what it used, and what sat idle, as a tree: "
+            "each row's children add up to it. Share of allocated is the row over the allocation "
+            "(for 'used by the job', that is the utilization); share of parent is the row over the "
+            "row it sits under. CPU and GPU are kept apart; one allocated second costs one second."
         ),
         tables=[table],
         figures=figures,
         gaps=gaps,
     )
+
+
+def _share(part: float | None, whole: float | None) -> float | None:
+    """``part`` as a percentage of ``whole``; None if either is unknown or ``whole`` is 0."""
+    return 100 * part / whole if part is not None and whole else None

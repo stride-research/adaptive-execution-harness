@@ -18,6 +18,7 @@ _STRICT = ConfigDict(strict=True)
 
 Cell = str | int | float | None
 SectionStatus = Literal["shown", "placeholder", "not_applicable"]
+FigureKind = Literal["timeline", "step", "bars", "split", "overlay"]
 
 
 @dataclass(frozen=True, config=_STRICT)
@@ -65,7 +66,7 @@ class Figure:
         caption: How to read the chart, in one or two sentences.
     """
 
-    kind: Literal["timeline", "step", "bars", "split", "overlay"]
+    kind: FigureKind
     title: str
     data: dict[str, Any]
     caption: str
@@ -152,3 +153,20 @@ def show(value: Cell, unit: str | None) -> str:
     if unit in ("count", "tasks") and float(value).is_integer():
         return f"{int(value)}"
     return f"{value:,.2f}"
+
+
+def not_drawn(kind: FigureKind, title: str, reason: str, caption: str = "") -> Figure:
+    """A figure that keeps its place in the report but cannot be drawn for this run.
+
+    Every report has the same figures; this one shows ``Not drawn: <reason>`` instead of a chart.
+
+    Args:
+        kind: The figure's usual kind.
+        title: Its usual title.
+        reason: Why it cannot be drawn, e.g. ``no GPU task in this run``.
+        caption: Its usual caption.
+
+    Returns:
+        The placeholder figure.
+    """
+    return Figure(kind, title, {"unavailable": reason}, caption)

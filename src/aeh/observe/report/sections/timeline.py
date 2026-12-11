@@ -12,7 +12,7 @@ from typing import Any
 
 from aeh.observe.events.schema import TaskEvent
 from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Figure, Gap, Section
+from aeh.observe.report.section import Figure, Gap, Section, not_drawn
 
 
 def build(run: RunData) -> Section:
@@ -23,6 +23,7 @@ def build(run: RunData) -> Section:
             title="Timeline",
             status="not_applicable",
             summary="No run_started event on a monotonic clock, so there is no time axis.",
+            figures=[not_drawn("timeline", "Attempts over time", "no time origin for this run")],
         )
     gaps: list[Gap] = []
     slot = {s: i + 1 for i, s in enumerate(run.stages)}

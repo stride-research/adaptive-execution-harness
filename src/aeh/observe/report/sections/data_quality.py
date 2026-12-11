@@ -29,8 +29,9 @@ def build(run: RunData, sections: list[Section]) -> Section:
             rows,
         )
     ]
-    if inputs:
-        tables.append(Table("Input problems", [Column("Input"), Column("Problem")], inputs))
+    tables.append(
+        Table("Input problems", [Column("Input"), Column("Problem")], inputs)
+    )  # always present, empty when nothing is wrong
     return Section(
         id="data_quality",
         title="Data quality",

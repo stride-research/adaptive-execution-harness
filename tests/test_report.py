@@ -103,11 +103,23 @@ def test_gpu_per_task_lists_the_four_folds(run: Path) -> None:
     assert round(sum(float(r[2]) for r in table.rows if r[2] is not None), 3) == 57.816
 
 
-def test_s_shows_no_coordinator_only_phases(run: Path) -> None:
+def test_s_has_every_phase_column_with_coordinator_phases_not_applicable(run: Path) -> None:
     attempts = section(build_report(run).sections, "attempts")
     names = [c.name for c in attempts.tables[1].columns]
-    assert "Finish to terminal" in names and "Ready wait" not in names
-    assert attempts.gaps == []
+    assert names[3:] == [
+        "Pre-start delay",
+        "Launch delay",
+        "Ready wait",
+        "Dispatch delay",
+        "Payload",
+        "Finish to terminal",
+        "Result return",
+        "Created to terminal",
+        "End to end",
+    ]
+    ready = names.index("Ready wait")
+    assert all(row[ready] is None for row in attempts.tables[1].rows)
+    assert {g.status for g in attempts.gaps} == {"not_applicable"}  # reasons in Data quality
 
 
 def test_a_run_without_manifest_still_reports_and_says_what_is_missing(tmp_path: Path) -> None:
@@ -170,3 +182,43 @@ def test_a_run_without_config_used_says_so(tmp_path: Path) -> None:
     quality = section(build_report(tmp_path / "44548_r0").sections, "data_quality")
     problems = [r for t in quality.tables for r in t.rows]
     assert ["config.used.json", "missing: pipeline parameters unknown"] in problems
+
+
+def shape(sections: list[Section]) -> list[tuple[object, ...]]:
+    """What must not change between runs: sections, tables, columns, figures, tiles."""
+    return [
+        (
+            s.id,
+            [(t.title, [c.name for c in t.columns]) for t in s.tables],
+            [(f.kind, f.title) for f in s.figures],
+            [t.label for t in s.tiles],
+        )
+        for s in sections
+    ]
+
+
+def test_every_run_has_the_same_shape_whatever_is_missing(run: Path, tmp_path: Path) -> None:
+    shutil.copytree(RUNS / "44548", tmp_path / "44548_r0")  # no manifest, no config, no cgroup
+    assert shape(build_report(run).sections) == shape(build_report(tmp_path / "44548_r0").sections)
+
+
+def test_a_run_without_gpu_tasks_keeps_the_gpu_sections_shape(run: Path) -> None:
+    before = shape(build_report(run).sections)
+    for path in (run / "events").glob("*.jsonl"):
+        path.write_text(path.read_text().replace('"resource":"gpu"', '"resource":"cpu"'))
+    sections = build_report(run).sections
+    gpu = section(sections, "gpu")
+    assert gpu.status == "not_applicable" and gpu.tables[0].rows == []
+    assert gpu.figures[0].data == {"unavailable": 'no task in this run was declared resource="gpu"'}
+    assert shape(sections) == before
+
+
+def test_the_cost_tree_shares(run: Path) -> None:
+    rows = {
+        str(r[0]).strip("\u2003\u2514 "): r
+        for r in section(build_report(run).sections, "cost").tables[0].rows
+    }
+    assert rows["CPU allocated"][2] == 100.0
+    assert round(float(rows["used by the job"][2]), 1) == 7.0  # the CPU utilization
+    assert round(float(rows["inside tasks"][3]), 1) == round(100 * 997.754 / 1103.889, 1)
+    assert rows["CPU allocated"][3] == ""  # a root has no parent: blank, not n/a

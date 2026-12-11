@@ -119,6 +119,11 @@
     const t = theme();
     charts.forEach((el) => {
       const fig = JSON.parse(document.getElementById(el.dataset.fig).textContent);
+      if (fig.data.unavailable) {  // a figure that keeps its place but cannot be drawn
+        el.textContent = 'Not drawn: ' + fig.data.unavailable;
+        el.classList.add('unavailable');
+        return;
+      }
       const [traces, lay] = recipes[fig.kind](fig.data, t);
       Plotly.react(el, traces, lay, config);
     });

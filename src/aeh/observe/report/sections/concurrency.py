@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from aeh.observe.events.schema import RunEvent, TaskEvent
 from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Figure, Gap, Section, Tile, value_of
+from aeh.observe.report.section import Figure, Gap, Section, Tile, not_drawn, value_of
 
 
 def build(run: RunData) -> Section:
@@ -19,6 +19,12 @@ def build(run: RunData) -> Section:
             title="Concurrency",
             status="not_applicable",
             summary="No run_started event on a monotonic clock, so there is no time axis.",
+            tiles=[
+                Tile("Peak", None, "count", "payloads running at the same moment"),
+                Tile("Average", None, "tasks", "task-seconds over the allocation window"),
+                Tile("No task running", None, "s", "between run start and end"),
+            ],
+            figures=[not_drawn("step", "Payloads running", "no time origin for this run")],
         )
     gaps: list[Gap] = []
     edges: list[tuple[float, int]] = []

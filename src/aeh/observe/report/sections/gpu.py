@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from aeh.observe.events.schema import TaskEvent
 from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Cell, Column, Figure, Gap, Section, Table
+from aeh.observe.report.section import Cell, Column, Figure, Gap, Section, Table, not_drawn
+
+_TITLE = "Held against busy, per GPU task"
 
 
 def build(run: RunData) -> Section:
@@ -28,13 +30,6 @@ def build(run: RunData) -> Section:
                 reason = str(a.get("gpu_error") or "no payload_finish or no GPU reading")
                 gaps.append(Gap(f"gpu: {label}", "not_collected", reason))
             rows.append([label, _num(held), _num(busy), _num(util)])
-    if not rows:
-        return Section(
-            id="gpu",
-            title="GPU per task",
-            status="not_applicable",
-            summary='No task in this run was declared with resource="gpu".',
-        )
     table = Table(
         "GPU tasks",
         [Column("Task"), Column("Held", "s"), Column("Busy", "s"), Column("Busy share", "%")],
@@ -42,7 +37,7 @@ def build(run: RunData) -> Section:
     )
     figure = Figure(
         "overlay",
-        "Held against busy, per GPU task",
+        _TITLE,
         {
             "labels": [str(r[0]) for r in rows],
             "back": {"name": "held", "values": [r[1] for r in rows]},
@@ -52,10 +47,12 @@ def build(run: RunData) -> Section:
         "The light bar is how long the task held the GPU; the solid bar inside it is how long a "
         "kernel actually ran.",
     )
+    if not rows:  # same table (empty) and chart (not drawn) as any other run
+        figure = not_drawn("overlay", _TITLE, 'no task in this run was declared resource="gpu"')
     return Section(
         id="gpu",
         title="GPU per task",
-        status="shown",
+        status="shown" if rows else "not_applicable",
         summary=(
             "Held is how long the task's processes held a GPU; busy is how long one of their "
             "kernels ran. The gap between the two is GPU time reserved but not computing (for "

@@ -75,3 +75,5 @@ td.wrap { white-space: normal; min-width: 220px; }
 .placeholder .summary { color: var(--text); }
 footer { margin-top: 40px; font-size: 12px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.chart.unavailable { color: var(--muted); border: 1px dashed var(--line); border-radius: 8px;
+  padding: 18px; font-size: 13px; }

@@ -79,17 +79,18 @@ def build(run: RunData) -> Section:
         versions,
         packages,
     ]
-    if run.config_used is not None:
-        params: list[list[Cell]] = [
-            [k, _text(v)] for k, v in run.config_used.items() if not k.startswith("_")
-        ]
-        tables.append(
-            Table(
-                "Pipeline configuration (config.used.json)",
-                [Column("Parameter"), Column("Value")],
-                params,
-            )
+    params: list[list[Cell]] = (
+        [[k, _text(v)] for k, v in run.config_used.items() if not k.startswith("_")]
+        if run.config_used is not None
+        else [["(not available)", "config.used.json is not in the run folder"]]
+    )
+    tables.append(  # always present, so every report has the same tables
+        Table(
+            "Pipeline configuration (config.used.json)",
+            [Column("Parameter"), Column("Value")],
+            params,
         )
+    )
     return Section(
         id="environment",
         title="Environment and configuration",
