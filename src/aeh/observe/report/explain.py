@@ -302,7 +302,7 @@ PHASE_EVENTS: dict[str, tuple[TaskEvent, TaskEvent]] = {
     "Finish to terminal": (TaskEvent.TERMINAL, TaskEvent.PAYLOAD_FINISH),
     "Result return": (TaskEvent.RESULT_AVAILABLE, TaskEvent.PAYLOAD_FINISH),
     "Submitted to terminal": (TaskEvent.TERMINAL, TaskEvent.SUBMITTED),
-    "End to end": (TaskEvent.RESULT_AVAILABLE, TaskEvent.SUBMITTED),
+    "Submitted to result": (TaskEvent.RESULT_AVAILABLE, TaskEvent.SUBMITTED),
 }
 
 

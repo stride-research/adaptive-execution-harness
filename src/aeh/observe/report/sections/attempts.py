@@ -3,7 +3,8 @@
 Every configuration has the same nine columns. Pre-start delay (submitted to the backend starting
 it), launch delay (backend start to the payload starting), payload, finish to terminal (payload
 finish to the Handle recording the end) and submitted to terminal exist everywhere; ready wait and
-dispatch delay (admission) and result return and end to end (``result_available``) need the
+dispatch delay (admission) and result return and submitted to result (``result_available``;
+the measurement spec's "end to end") need the
 Coordinator (H, D, G) and read n/a in S and A. Each cell explains itself: the two events
 subtracted, their times, and the measure's definition.
 """
@@ -107,7 +108,7 @@ LIFECYCLE: dict[str, Any] = {
             "kind": "all",
         },
         {
-            "label": "End to end",
+            "label": "Submitted to result",
             "from": "submitted",
             "to": "result_available",
             "row": 3,
@@ -137,7 +138,7 @@ def build(run: RunData) -> Section:
         ("Result return", result_return_delay_s, lambda a: result_return_delay_s(a, cfg)),
         ("Finish to terminal", payload_to_terminal_s, payload_to_terminal_s),
         ("Submitted to terminal", time_to_terminal_s, time_to_terminal_s),
-        ("End to end", attempt_e2e_s, lambda a: attempt_e2e_s(a, cfg)),
+        ("Submitted to result", attempt_e2e_s, lambda a: attempt_e2e_s(a, cfg)),
     ]
     gaps: list[Gap] = []
     order = {s: i for i, s in enumerate(run.stages)}
@@ -194,9 +195,9 @@ def build(run: RunData) -> Section:
         summary=(
             "Where each attempt's time went, from AsyncFlow submitting it to its end. The columns "
             "are the same in every configuration. Ready wait, dispatch delay, result return and "
-            "end to end need the Coordinator (H, D, G), so in S and A they read n/a; finish to "
-            "terminal and submitted to terminal are their versions in every configuration. Hover "
-            "a cell for the two events subtracted and their times."
+            "submitted to result (the spec's end to end) need the Coordinator (H, D, G), so in S "
+            "and A they read n/a; finish to terminal and submitted to terminal are their versions "
+            "in every configuration. Hover a cell for the two events subtracted and their times."
         ),
         figures=[
             Figure(

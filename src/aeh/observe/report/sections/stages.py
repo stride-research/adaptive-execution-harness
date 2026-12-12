@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from aeh.observe.measures.run.wall import run_wall_s
 from aeh.observe.measures.stage.overlap import cross_stage_overlap_s
-from aeh.observe.measures.stage.span import stage_execution_span_s
+from aeh.observe.measures.stage.span import stage_busy_s, stage_execution_span_s
 from aeh.observe.measures.stage.task_seconds import stage_task_seconds
 from aeh.observe.measures.stage.throughput import evaluation_counts, throughput_per_s
 from aeh.observe.measures.utils.payloads import GroupBy, payloads
@@ -35,10 +35,11 @@ _COLUMNS = [
     Column("Attempts", "count", "Every attempt, retries included."),
     Column("Task-seconds", "s", ex.definition(stage_task_seconds)),
     Column("Span", "s", ex.definition(stage_execution_span_s)),
+    Column("Busy time", "s", ex.definition(stage_busy_s)),
     Column(
-        "Throughput (span)",
+        "Throughput (busy)",
         "per s",
-        "Completed tasks over the stage's own span: how fast it finished tasks while active.",
+        "Completed tasks over the stage's busy time: how fast it finished tasks while active.",
     ),
     Column(
         "Throughput (run)",
@@ -59,7 +60,8 @@ def _row(run: RunData, group: str, by: GroupBy, gaps: list[Gap]) -> list[TableCe
     task_s = stage_task_seconds(run.tasks, group, by)
     span = stage_execution_span_s(run.tasks, group, by)
     rate = throughput_per_s(run.tasks, group, wall, by)
-    rate_span = throughput_per_s(run.tasks, group, span, by)
+    busy = stage_busy_s(run.tasks, group, by)
+    rate_busy = throughput_per_s(run.tasks, group, busy, by)
     count_how = How(
         "count of the group's tasks and attempts",
         f"{counts.evaluations} tasks: {counts.completed} completed, {counts.failed} failed; "
@@ -98,15 +100,26 @@ def _row(run: RunData, group: str, by: GroupBy, gaps: list[Gap]) -> list[TableCe
             ),
         ),
         Explained(
-            value_of(rate_span, f"{where} throughput (span)", gaps),
+            value_of(busy, f"{where} busy time", gaps),
             How(
-                "completed tasks / the stage's span",
-                f"{counts.completed} / {show(span.value, 's')} = {show(rate_span.value, 'per s')}"
-                if rate_span.value is not None
-                else ex.missing(rate_span),
+                "length of the union of the group's payload intervals",
+                f"{show(busy.value, 's')}, out of a span of {show(span.value, 's')}"
+                if busy.value is not None
+                else ex.missing(busy),
+                [ex.inp("payloads", len(done), "count", ex.SRC_PAYLOAD_TIME)],
+                ex.definition(stage_busy_s),
+            ),
+        ),
+        Explained(
+            value_of(rate_busy, f"{where} throughput (busy)", gaps),
+            How(
+                "completed tasks / the group's busy time",
+                f"{counts.completed} / {show(busy.value, 's')} = {show(rate_busy.value, 'per s')}"
+                if rate_busy.value is not None
+                else ex.missing(rate_busy),
                 [
                     ex.inp("completed tasks", counts.completed, "count", "terminal events"),
-                    ex.inp("span", span.value, "s", "last payload_finish - first payload_start"),
+                    ex.inp("busy time", busy.value, "s", "union of the payload intervals"),
                 ],
                 ex.definition(throughput_per_s),
             ),
@@ -154,9 +167,12 @@ def build(run: RunData) -> Section:
         title="Stages",
         status="shown",
         summary=(
-            "Task-seconds add up every task's payload time; span is first start to last finish. "
-            "Task-seconds above span means the stage's tasks ran in parallel. Overlap is time when "
-            "two or more stages ran payloads at once: 0 for S, where stages run one after another."
+            "Task-seconds add up every task's payload time; span is first start to last finish, "
+            "gaps included; busy time is the time at least one of the stage's tasks was running, "
+            "gaps excluded. Task-seconds above busy time means the stage's tasks ran in parallel. "
+            "Throughput is shown over the busy time (how fast while active) and over the run's "
+            "wall time (its contribution to the run). Overlap is time when two or more stages ran "
+            "payloads at once: 0 for S, where stages run one after another."
         ),
         tiles=[
             Tile(

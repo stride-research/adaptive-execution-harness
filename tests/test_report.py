@@ -122,7 +122,7 @@ def test_s_has_every_phase_column_with_coordinator_phases_not_applicable(run: Pa
         "Result return",
         "Finish to terminal",
         "Submitted to terminal",
-        "End to end",
+        "Submitted to result",
     ]
     ready = names.index("Ready wait")
     assert all(val(row[ready]) is None for row in attempts.tables[1].rows)
