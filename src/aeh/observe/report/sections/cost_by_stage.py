@@ -4,14 +4,15 @@ Sources: ``payload_finish`` of every attempt (``cpu_user_s`` + ``cpu_sys_s`` + `
 ``gpu_busy_s``) and payload start-to-finish times. The allocation belongs to the run, not to a
 stage (stages overlap in A), so there is no per-stage utilization of the allocation; instead
 "CPU cores per task" is CPU used over task-seconds: how many cores the stage's tasks kept busy
-while running (the measurement spec's ``mean_cpu_units_used``).
+while running (the measurement spec's ``mean_cpu_units_used``). Every number explains itself.
 """
 
 from __future__ import annotations
 
 from aeh.observe.events.schema import TaskEvent
+from aeh.observe.report import explain as ex
 from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Cell, Column, Figure, Section, Table
+from aeh.observe.report.section import Column, Explained, Figure, How, Section, Table, TableCell
 
 _CPU = ("cpu_user_s", "cpu_sys_s", "cpu_children_s")
 
@@ -22,6 +23,7 @@ def build(run: RunData) -> Section:
     gpu: dict[str, float] = {}
     task_s: dict[str, float] = {}
     tasks: dict[str, int] = {}
+    payloads: dict[str, int] = {}
     for task in run.tasks:
         stage = task.stage or "unknown"
         tasks[stage] = tasks.get(stage, 0) + 1
@@ -30,6 +32,7 @@ def build(run: RunData) -> Section:
             finish = attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_FINISH)
             if finish is None:
                 continue
+            payloads[stage] = payloads.get(stage, 0) + 1
             a = finish.attrs
             cpu[stage] = cpu.get(stage, 0.0) + sum(
                 float(v) for k in _CPU if isinstance(v := a.get(k), int | float)
@@ -40,19 +43,85 @@ def build(run: RunData) -> Section:
             if s0 is not None and s1 is not None:
                 task_s[stage] = task_s.get(stage, 0.0) + s1 - s0
     cpu_total, gpu_total = sum(cpu.values()), sum(gpu.values())
-    rows: list[list[Cell]] = []
+    rows: list[list[TableCell]] = []
     for stage in run.stages:
-        ts = task_s.get(stage)
+        n, used, ts = payloads.get(stage, 0), cpu.get(stage, 0.0), task_s.get(stage)
+        cores = used / ts if ts else None
         rows.append(
             [
                 stage,
-                tasks.get(stage, 0),
-                round(cpu.get(stage, 0.0), 3),
-                100 * cpu.get(stage, 0.0) / cpu_total if cpu_total else None,
-                round(gpu[stage], 3) if stage in gpu else None,
-                100 * gpu[stage] / gpu_total if stage in gpu and gpu_total else None,
-                round(ts, 3) if ts is not None else None,
-                cpu.get(stage, 0.0) / ts if ts else None,
+                Explained(
+                    tasks.get(stage, 0),
+                    How(
+                        "count of the stage's tasks",
+                        f"{tasks.get(stage, 0)} tasks",
+                        [ex.inp("tasks", tasks.get(stage, 0), "count", "created events")],
+                    ),
+                ),
+                Explained(
+                    round(used, 3),
+                    How(
+                        "sum over the stage's payloads of (user + system + children's CPU)",
+                        f"sum over {n} payloads = {used:,.1f} s",
+                        [ex.inp("payloads", n, "count", ex.SRC_PAYLOAD_CPU)],
+                    ),
+                ),
+                Explained(
+                    100 * used / cpu_total if cpu_total else None,
+                    ex.share(
+                        f"{stage} CPU",
+                        used,
+                        "all tasks' CPU",
+                        cpu_total,
+                        ex.SRC_PAYLOAD_CPU,
+                        ex.SRC_PAYLOAD_CPU,
+                    ),
+                ),
+                Explained(
+                    round(gpu[stage], 3) if stage in gpu else None,
+                    How(
+                        "sum over the stage's GPU payloads of gpu_busy_s",
+                        f"{gpu[stage]:,.1f} s" if stage in gpu else "no GPU task in this stage",
+                        [ex.inp("GPU busy", gpu.get(stage), "s", ex.SRC_GPU_BUSY)],
+                    ),
+                ),
+                Explained(
+                    100 * gpu[stage] / gpu_total if stage in gpu and gpu_total else None,
+                    ex.share(
+                        f"{stage} GPU busy",
+                        gpu.get(stage),
+                        "all GPU busy",
+                        gpu_total,
+                        ex.SRC_GPU_BUSY,
+                        ex.SRC_GPU_BUSY,
+                    )
+                    if stage in gpu
+                    else How("stage GPU busy / all GPU busy", "no GPU task in this stage"),
+                ),
+                Explained(
+                    round(ts, 3) if ts is not None else None,
+                    How(
+                        "sum over the stage's payloads of (payload_finish - payload_start)",
+                        f"sum over {n} payloads = {ts:,.2f} s"
+                        if ts is not None
+                        else "not on the run clock",
+                        [ex.inp("payloads", n, "count", ex.SRC_PAYLOAD_TIME)],
+                    ),
+                ),
+                Explained(
+                    cores,
+                    How(
+                        "CPU used / task-seconds",
+                        f"{used:,.1f} s / {ts:,.2f} s = {cores:.2f} cores"
+                        if cores is not None
+                        else "no task-seconds",
+                        [
+                            ex.inp("CPU used", round(used, 3), "s", ex.SRC_PAYLOAD_CPU),
+                            ex.inp("task-seconds", ts, "s", ex.SRC_PAYLOAD_TIME),
+                        ],
+                        "Average number of cores the stage's tasks kept busy while running.",
+                    ),
+                ),
             ]
         )
     table = Table(
@@ -60,12 +129,12 @@ def build(run: RunData) -> Section:
         [
             Column("Stage"),
             Column("Tasks", "count"),
-            Column("CPU used", "s"),
-            Column("Share of CPU", "%"),
-            Column("GPU busy", "s"),
-            Column("Share of GPU", "%"),
-            Column("Task-seconds", "s"),
-            Column("CPU cores per task", "cores"),
+            Column("CPU used", "s", "CPU seconds used inside the stage's payloads."),
+            Column("Share of CPU", "%", "The stage's CPU over all tasks' CPU."),
+            Column("GPU busy", "s", "Seconds a kernel of the stage's GPU tasks ran."),
+            Column("Share of GPU", "%", "The stage's GPU busy over all GPU busy."),
+            Column("Task-seconds", "s", "Payload seconds of the stage's tasks, added up."),
+            Column("CPU cores per task", "cores", "CPU used over task-seconds."),
         ],
         rows,
     )

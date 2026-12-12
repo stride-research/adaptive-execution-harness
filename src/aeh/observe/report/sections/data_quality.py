@@ -7,15 +7,15 @@ Slurm capture. A gap is never a zero: this list is where the reader learns what 
 from __future__ import annotations
 
 from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Cell, Column, Section, Table
+from aeh.observe.report.section import Column, Section, Table, TableCell
 
 
 def build(run: RunData, sections: list[Section]) -> Section:
     """List the gaps of ``sections`` and the run's input problems."""
-    rows: list[list[Cell]] = [
+    rows: list[list[TableCell]] = [
         [s.title, g.where.split(": ", 1)[-1], g.status, g.reason] for s in sections for g in s.gaps
     ]
-    inputs: list[list[Cell]] = [["events", p] for p in run.event_problems]
+    inputs: list[list[TableCell]] = [["events", p] for p in run.event_problems]
     if run.config_used is None:
         inputs.append(["config.used.json", "missing: pipeline parameters unknown"])
     if run.manifest is None:

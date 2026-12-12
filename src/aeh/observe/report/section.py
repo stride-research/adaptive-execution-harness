@@ -22,6 +22,54 @@ FigureKind = Literal["timeline", "step", "bars", "split", "overlay"]
 
 
 @dataclass(frozen=True, config=_STRICT)
+class Input:
+    """One value a derived number was computed from.
+
+    Attributes:
+        name: What it is, e.g. ``CPU used by the job``.
+        value: Its value.
+        unit: How to show ``value`` (``s``, ``count``...), or None for text.
+        source: Where it was read: a file and field, or an event, e.g.
+            ``slurm/cgroup_cpu.stat (usage_usec at job end)``.
+    """
+
+    name: str
+    value: Cell
+    unit: str | None
+    source: str
+
+
+@dataclass(frozen=True, config=_STRICT)
+class How:
+    """How a number in the report was obtained, shown when the reader hovers it.
+
+    Attributes:
+        formula: The computation in words, e.g. ``CPU used by the job / CPU allocated``; for a
+            value read straight from a file, ``read from <file>``.
+        numbers: The same computation with this run's values, e.g. ``1,133.8 s / 15,744.0 s =
+            7.2 %``; or why it could not be computed.
+        inputs: The values used, each with its source.
+        definition: The general definition (from the measure's docstring where there is one).
+    """
+
+    formula: str
+    numbers: str = ""
+    inputs: list[Input] = field(default_factory=list)
+    definition: str = ""
+
+
+@dataclass(frozen=True, config=_STRICT)
+class Explained:
+    """A table cell that carries how it was computed."""
+
+    value: Cell
+    how: How
+
+
+TableCell = Cell | Explained
+
+
+@dataclass(frozen=True, config=_STRICT)
 class Tile:
     """A headline number.
 
@@ -30,20 +78,23 @@ class Tile:
         value: The number, or None when it could not be measured.
         unit: How to show ``value``: ``s``, ``%``, ``ratio``, ``tasks`` or ``text``.
         detail: One short line under the number, e.g. ``1104 of 15744 CPU-s``.
+        how: How the number was obtained (shown on hover).
     """
 
     label: str
     value: Cell
     unit: str
     detail: str = ""
+    how: How | None = None
 
 
 @dataclass(frozen=True, config=_STRICT)
 class Column:
-    """A table column: its header and how to show its numbers (``s``, ``%``, ``ratio``...)."""
+    """A table column: its header, how to show its numbers, and its definition (on hover)."""
 
     name: str
     unit: str | None = None
+    definition: str = ""
 
 
 @dataclass(frozen=True, config=_STRICT)
@@ -52,7 +103,7 @@ class Table:
 
     title: str
     columns: list[Column]
-    rows: list[list[Cell]]
+    rows: list[list[TableCell]]
 
 
 @dataclass(frozen=True, config=_STRICT)

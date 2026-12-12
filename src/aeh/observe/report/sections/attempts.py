@@ -1,16 +1,18 @@
-"""Attempts: the time from creating each attempt to its end, split into phases (T20 measures).
+"""Attempts: the time from submitting each attempt to its end, split into phases (T20 measures).
 
-Every configuration: pre-start delay (created to the backend starting it), launch delay (backend
-start to the payload starting), payload, finish to terminal (payload finish to the Handle
-recording the end) and created to terminal. With the Coordinator (H, D, G) also ready wait and
-dispatch delay (admission) and result return and end to end (``result_available``), which do not
-exist in S and A (see the measures' docstrings).
+Every configuration has the same nine columns. Pre-start delay (submitted to the backend starting
+it), launch delay (backend start to the payload starting), payload, finish to terminal (payload
+finish to the Handle recording the end) and submitted to terminal exist everywhere; ready wait and
+dispatch delay (admission) and result return and end to end (``result_available``) need the
+Coordinator (H, D, G) and read n/a in S and A. Each cell explains itself: the two events
+subtracted, their times, and the measure's definition.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from statistics import median
+from typing import Any
 
 from aeh.observe.measures.attempt.admission import dispatch_delay_s, ready_wait_s
 from aeh.observe.measures.attempt.backend import launch_delay_s, pre_start_delay_s
@@ -22,50 +24,95 @@ from aeh.observe.measures.attempt.result import (
     time_to_terminal_s,
 )
 from aeh.observe.measures.status import Measurement
+from aeh.observe.report import explain as ex
 from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Cell, Column, Gap, Section, Table, value_of
+from aeh.observe.report.section import (
+    Column,
+    Explained,
+    Gap,
+    How,
+    Section,
+    Table,
+    TableCell,
+    show,
+    value_of,
+)
 from aeh.observe.state.task import Attempt
 
 
 def build(run: RunData) -> Section:
-    """One row per attempt with every phase, and a summary row per measure."""
-    # Every phase in every configuration, in time order, so reports of S, A, H, D and G have the
-    # same columns. Phases a configuration does not have read n/a, with the reason in Data quality.
-    measures: list[tuple[str, Callable[[Attempt], Measurement]]] = [
-        ("Pre-start delay", pre_start_delay_s),
-        ("Launch delay", launch_delay_s),
-        ("Ready wait", lambda a: ready_wait_s(a, run.config)),
-        ("Dispatch delay", lambda a: dispatch_delay_s(a, run.config)),
-        ("Payload", payload_wall_s),
-        ("Finish to terminal", payload_to_terminal_s),
-        ("Result return", lambda a: result_return_delay_s(a, run.config)),
-        ("Created to terminal", time_to_terminal_s),
-        ("End to end", lambda a: attempt_e2e_s(a, run.config)),
+    """One row per attempt with every phase, and a summary row per phase."""
+    cfg = run.config
+    # (column, the measure, how to call it): the measure's docstring gives the definition.
+    measures: list[tuple[str, Callable[..., Any], Callable[[Attempt], Measurement]]] = [
+        ("Pre-start delay", pre_start_delay_s, pre_start_delay_s),
+        ("Launch delay", launch_delay_s, launch_delay_s),
+        ("Ready wait", ready_wait_s, lambda a: ready_wait_s(a, cfg)),
+        ("Dispatch delay", dispatch_delay_s, lambda a: dispatch_delay_s(a, cfg)),
+        ("Payload", payload_wall_s, payload_wall_s),
+        ("Finish to terminal", payload_to_terminal_s, payload_to_terminal_s),
+        ("Result return", result_return_delay_s, lambda a: result_return_delay_s(a, cfg)),
+        ("Submitted to terminal", time_to_terminal_s, time_to_terminal_s),
+        ("End to end", attempt_e2e_s, lambda a: attempt_e2e_s(a, cfg)),
     ]
     gaps: list[Gap] = []
     order = {s: i for i, s in enumerate(run.stages)}
-    rows: list[list[Cell]] = []
+    rows: list[list[TableCell]] = []
+    values: list[list[float | None]] = [[] for _ in measures]
     for task in sorted(run.tasks, key=lambda t: (order.get(t.stage or "", 99), str(t.id))):
         for k, attempt in sorted(task.attempts.items()):
             label = str(task.id).removeprefix("t-") + (f" (attempt {k})" if k > 1 else "")
-            cells = [value_of(f(attempt), f"attempts: {name}", gaps) for name, f in measures]
+            cells: list[TableCell] = []
+            for i, (name, fn, call) in enumerate(measures):
+                m = call(attempt)
+                v = value_of(m, f"attempts: {name}", gaps)
+                values[i].append(v)
+                cells.append(Explained(v, ex.phase(name, attempt, m, fn)))
             outcome = attempt.outcome.value if attempt.outcome else "unfinished"
             rows.append([label, task.stage, outcome, *cells])
     columns = [Column("Attempt"), Column("Stage"), Column("Outcome")]
-    columns += [Column(name, "s") for name, _ in measures]
-    stats: list[list[Cell]] = []
-    for i, (name, _) in enumerate(measures):
-        vals = [float(v) for r in rows if isinstance(v := r[3 + i], int | float)]
-        stats.append([name, len(vals), median(vals) if vals else None, max(vals) if vals else None])
+    columns += [Column(name, "s", ex.definition(fn)) for name, fn, _ in measures]
+    stats: list[list[TableCell]] = []
+    for i, (name, fn, _) in enumerate(measures):
+        vals = [v for v in values[i] if v is not None]
+        med, top = (median(vals), max(vals)) if vals else (None, None)
+        stats.append(
+            [
+                name,
+                Explained(
+                    len(vals),
+                    How(
+                        "attempts with a measured value",
+                        f"{len(vals)} of {len(values[i])} attempts",
+                        definition=ex.definition(fn),
+                    ),
+                ),
+                Explained(
+                    med,
+                    How(
+                        "median over the measured attempts",
+                        f"median of {len(vals)} values = {show(med, 's')}",
+                    ),
+                ),
+                Explained(
+                    top,
+                    How(
+                        "largest of the measured attempts",
+                        f"max of {len(vals)} values = {show(top, 's')}",
+                    ),
+                ),
+            ]
+        )
     return Section(
         id="attempts",
         title="Attempts",
         status="shown",
         summary=(
-            "Where each attempt's time went, from its creation by the Handle to its end. The "
-            "columns are the same in every configuration. Ready wait, dispatch delay, result "
-            "return and end to end need the Coordinator (H, D, G), so in S and A they read n/a; "
-            "finish to terminal and created to terminal are their versions in every configuration."
+            "Where each attempt's time went, from AsyncFlow submitting it to its end. The columns "
+            "are the same in every configuration. Ready wait, dispatch delay, result return and "
+            "end to end need the Coordinator (H, D, G), so in S and A they read n/a; finish to "
+            "terminal and submitted to terminal are their versions in every configuration. Hover "
+            "a cell for the two events subtracted and their times."
         ),
         tables=[
             Table(

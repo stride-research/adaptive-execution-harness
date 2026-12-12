@@ -129,6 +129,40 @@
     });
   }
   draw();
+  // "How was this computed": hover, focus or click a dotted-underlined number or header.
+  const pop = document.getElementById('how-pop');
+  let pinned = null;
+  const place = (el) => {
+    const r = el.getBoundingClientRect();
+    pop.hidden = false;
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    let left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+    let top = r.bottom + 6;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+    pop.style.left = left + 'px'; pop.style.top = top + 'px';
+  };
+  const open = (el) => {
+    const tpl = document.getElementById(el.dataset.how);
+    if (!tpl) return;
+    pop.replaceChildren(tpl.content.cloneNode(true));
+    place(el);
+  };
+  const close = () => { pop.hidden = true; pinned = null; };
+  document.querySelectorAll('[data-how]').forEach((el) => {
+    el.addEventListener('mouseenter', () => { if (!pinned) open(el); });
+    el.addEventListener('mouseleave', () => { if (!pinned) pop.hidden = true; });
+    el.addEventListener('focus', () => open(el));
+    el.addEventListener('blur', () => { if (pinned !== el) pop.hidden = true; });
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (pinned === el) { close(); return; }
+      pinned = el; open(el);
+    });
+  });
+  document.addEventListener('click', (e) => { if (pinned && !pop.contains(e.target)) close(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  window.addEventListener('scroll', () => { if (!pop.hidden && !pinned) pop.hidden = true; },
+    { passive: true });
   // Highlight, in the sticky index, the section currently at the top of the view.
   const links = new Map([...document.querySelectorAll('nav a')].map((a) => [a.dataset.target, a]));
   const spy = new IntersectionObserver((entries) => {

@@ -6,14 +6,16 @@ CPU-second costs one CPU-second. CPU and GPU are never added together.
 
 from __future__ import annotations
 
+from aeh.observe.report import explain as ex
 from aeh.observe.report.data import RunData
 from aeh.observe.report.section import (
-    Cell,
     Column,
+    Explained,
     Figure,
     Gap,
     Section,
     Table,
+    TableCell,
     not_drawn,
     value_of,
 )
@@ -49,26 +51,55 @@ def build(run: RunData) -> Section:
     c = run.cost
     fields = [f for f, _, _, _, _ in _TREE] + ["cpu_utilization", "gpu_utilization"]
     values = {f: value_of(getattr(c, f), f"cost: {f}", gaps) for f in fields}
-    rows: list[list[Cell]] = []
+    hows = {
+        "cpu_allocated_s": ex.cpu_allocated(run),
+        "cpu_job_s": ex.cpu_job(run),
+        "cpu_payloads_s": ex.cpu_payloads(run),
+        "cpu_outside_payloads_s": ex.cpu_outside(run),
+        "cpu_idle_s": ex.cpu_idle(run),
+        "gpu_allocated_s": ex.gpu_allocated(run),
+        "gpu_busy_s": ex.gpu_busy(run),
+        "gpu_idle_s": ex.gpu_idle(run),
+    }
+    names = {f: label for f, label, _, _, _ in _TREE}
+    rows: list[list[TableCell]] = []
     for f, label, depth, parent, meaning in _TREE:
         top = "cpu_allocated_s" if f.startswith("cpu") else "gpu_allocated_s"
-        rows.append(
-            [
-                _INDENT * depth + ("\u2514 " if depth else "") + label,
-                values[f],
-                _share(values[f], values[top]),
-                _share(values[f], values[parent]) if parent else "",  # a root has no parent
-                getattr(c, f).status.value,
-                meaning,
-            ]
-        )
+        row: list[TableCell] = [
+            _INDENT * depth + ("\u2514 " if depth else "") + label,
+            Explained(value=values[f], how=hows[f]),
+            Explained(
+                value=_share(values[f], values[top]),
+                how=ex.share(names[f], values[f], names[top], values[top]),
+            ),
+            Explained(
+                value=_share(values[f], values[parent]),
+                how=ex.share(names[f], values[f], names[parent], values[parent]),
+            )
+            if parent
+            else "",  # a root has no parent
+            getattr(c, f).status.value,
+            meaning,
+        ]
+        rows.append(row)
     table = Table(
         "Cost profile",
         [
             Column("Figure"),
-            Column("Seconds", "s"),
-            Column("Share of allocated", "%"),
-            Column("Share of parent", "%"),
+            Column(
+                "Seconds", "s", "Seconds of CPU or GPU time; hover a value for its computation."
+            ),
+            Column(
+                "Share of allocated",
+                "%",
+                "This row's seconds divided by the allocation's seconds (CPUs or GPUs x window). "
+                "For 'used by the job' and 'busy' it is the utilization.",
+            ),
+            Column(
+                "Share of parent",
+                "%",
+                "This row's seconds divided by the seconds of the row it sits under.",
+            ),
             Column("Status"),
             Column("Meaning"),
         ],

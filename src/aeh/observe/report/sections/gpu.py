@@ -7,8 +7,19 @@ Source: ``payload_finish`` of tasks declared ``resource="gpu"`` (``gpu_held_s``,
 from __future__ import annotations
 
 from aeh.observe.events.schema import TaskEvent
+from aeh.observe.report import explain as ex
 from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Cell, Column, Figure, Gap, Section, Table, not_drawn
+from aeh.observe.report.section import (
+    Column,
+    Explained,
+    Figure,
+    Gap,
+    How,
+    Section,
+    Table,
+    TableCell,
+    not_drawn,
+)
 
 _TITLE = "Held against busy, per GPU task"
 
@@ -16,7 +27,8 @@ _TITLE = "Held against busy, per GPU task"
 def build(run: RunData) -> Section:
     """One row and one bar pair per GPU attempt."""
     gaps: list[Gap] = []
-    rows: list[list[Cell]] = []
+    rows: list[list[TableCell]] = []
+    plain: list[tuple[str, float | None, float | None]] = []  # for the chart
     for task in sorted(run.tasks, key=lambda t: str(t.id)):
         created = task.created
         if created is None or created.attrs.get("resource") != "gpu":
@@ -25,23 +37,66 @@ def build(run: RunData) -> Section:
             finish = attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_FINISH)
             label = str(task.id).removeprefix("t-") + (f" (attempt {k})" if k > 1 else "")
             a = finish.attrs if finish is not None else {}
-            held, busy, util = a.get("gpu_held_s"), a.get("gpu_busy_s"), a.get("gpu_util_pct")
+            held, busy = a.get("gpu_held_s"), a.get("gpu_busy_s")
             if busy is None:
                 reason = str(a.get("gpu_error") or "no payload_finish or no GPU reading")
                 gaps.append(Gap(f"gpu: {label}", "not_collected", reason))
-            rows.append([label, _num(held), _num(busy), _num(util)])
+            h, b = _num(held), _num(busy)
+            src = "this task's payload_finish (worker, NVIDIA accounting mode)"
+            share = 100 * b / h if h and b is not None else None
+            rows.append(
+                [
+                    label,
+                    Explained(
+                        h,
+                        How(
+                            "read from payload_finish: gpu_held_s",
+                            f"{h} s",
+                            [ex.inp("gpu_held_s", h, "s", src)],
+                            "How long the task's GPU processes held a GPU (sum of their "
+                            "accounting records' time).",
+                        ),
+                    ),
+                    Explained(
+                        b,
+                        How(
+                            "read from payload_finish: gpu_busy_s",
+                            f"{b} s",
+                            [ex.inp("gpu_busy_s", b, "s", src)],
+                            "Seconds a kernel of the task's GPU processes ran: per "
+                            "process, time held x share with a kernel running.",
+                        ),
+                    ),
+                    Explained(
+                        share,
+                        How(
+                            "busy / held",
+                            f"{b} s / {h} s = {share:.1f} %"
+                            if share is not None
+                            else "not computed: a reading is missing",
+                            [ex.inp("busy", b, "s", src), ex.inp("held", h, "s", src)],
+                        ),
+                    ),
+                ]
+            )
+            plain.append((label, h, b))
     table = Table(
         "GPU tasks",
-        [Column("Task"), Column("Held", "s"), Column("Busy", "s"), Column("Busy share", "%")],
+        [
+            Column("Task"),
+            Column("Held", "s", "How long the task's processes held a GPU."),
+            Column("Busy", "s", "How long one of their kernels ran."),
+            Column("Busy share", "%", "Busy over held."),
+        ],
         rows,
     )
     figure = Figure(
         "overlay",
         _TITLE,
         {
-            "labels": [str(r[0]) for r in rows],
-            "back": {"name": "held", "values": [r[1] for r in rows]},
-            "front": {"name": "busy", "values": [r[2] for r in rows]},
+            "labels": [p[0] for p in plain],
+            "back": {"name": "held", "values": [p[1] for p in plain]},
+            "front": {"name": "busy", "values": [p[2] for p in plain]},
             "unit": "s",
         },
         "The light bar is how long the task held the GPU; the solid bar inside it is how long a "

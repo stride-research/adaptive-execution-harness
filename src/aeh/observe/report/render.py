@@ -14,7 +14,7 @@ import json
 from collections.abc import Iterable
 from pathlib import Path
 
-from aeh.observe.report.section import Figure, Section, Table, Tile, show
+from aeh.observe.report.section import Cell, Explained, Figure, How, Section, Table, Tile, show
 
 PLOTLY_CDN = "https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"
 
@@ -27,23 +27,69 @@ def _esc(value: object) -> str:
     return html.escape(str(value))
 
 
-def _tile(t: Tile) -> str:
+class _Hows:
+    """The page's explanations: each hoverable element gets ``data-how`` pointing at a template."""
+
+    def __init__(self) -> None:
+        self.templates: list[str] = []
+
+    def add(self, how: How | None, unit: str | None = None) -> str:
+        """Register ``how``; return the attributes for the element that shows it ('' if none)."""
+        if how is None or not (how.formula or how.definition):
+            return ""
+        hid = f"how-{len(self.templates) + 1}"
+        parts = ['<div class="how-box">']
+        if how.definition:
+            parts.append(f'<p class="how-def">{_esc(how.definition)}</p>')
+        if how.formula:
+            parts.append(f'<p class="how-formula">{_esc(how.formula)}</p>')
+        if how.numbers:
+            parts.append(f'<p class="how-numbers">= {_esc(how.numbers)}</p>')
+        if how.inputs:
+            rows = "".join(
+                f"<tr><td>{_esc(i.name)}</td>"
+                f"<td>{_esc(show(i.value, i.unit) if i.value is not None else '')}</td>"
+                f"<td>{_esc(i.source)}</td></tr>"
+                for i in how.inputs
+            )
+            parts.append(f'<table class="how-inputs"><tbody>{rows}</tbody></table>')
+        parts.append("</div>")
+        self.templates.append(f'<template id="{hid}">{"".join(parts)}</template>')
+        return f' data-how="{hid}" tabindex="0"'
+
+    def definition(self, text: str) -> str:
+        """Register a bare definition (a column header's)."""
+        return self.add(How(formula="", definition=text)) if text else ""
+
+
+def _tile(t: Tile, hows: _Hows) -> str:
+    attrs = hows.add(t.how)
+    cls = "value explained" if attrs else "value"
     return (
         f'<div class="tile"><div class="label">{_esc(t.label)}</div>'
-        f'<div class="value">{_esc(show(t.value, t.unit))}</div>'
+        f'<div class="{cls}"{attrs}>{_esc(show(t.value, t.unit))}</div>'
         f'<div class="detail">{_esc(t.detail)}</div></div>'
     )
 
 
-def _table(t: Table) -> str:
+def _table(t: Table, hows: _Hows) -> str:
     head = "".join(
-        f'<th class="num">{_esc(c.name)}</th>' if c.unit else f"<th>{_esc(c.name)}</th>"
+        f'<th class="{"num " if c.unit else ""}{"explained" if c.definition else ""}"'
+        f"{hows.definition(c.definition)}>{_esc(c.name)}</th>"
         for c in t.columns
     )
     body = []
     for row in t.rows:
         cells = []
-        for col, cell in zip(t.columns, row, strict=False):
+        for col, raw in zip(t.columns, row, strict=False):
+            attrs = hows.add(raw.how) if isinstance(raw, Explained) else ""
+            cell: Cell = raw.value if isinstance(raw, Explained) else raw
+            if attrs:
+                text = "n/a" if cell is None else show(cell, col.unit)
+                kind = "num" if col.unit or isinstance(cell, int | float) else ""
+                gap = " gap" if cell is None else ""
+                cells.append(f'<td class="{kind} explained{gap}"{attrs}>{_esc(text)}</td>')
+                continue
             if cell is None:
                 cls = "num gap" if col.unit else "gap"
                 cells.append(f'<td class="{cls}">n/a</td>')
@@ -71,7 +117,7 @@ def _figure(f: Figure, fig_id: str) -> str:
     )
 
 
-def _section(s: Section, number: int, counter: Iterable[int]) -> str:
+def _section(s: Section, number: int, counter: Iterable[int], hows: _Hows) -> str:
     ids = iter(counter)
     badge = {"placeholder": "not yet measured", "not_applicable": "not applicable"}.get(s.status)
     parts = [
@@ -85,9 +131,9 @@ def _section(s: Section, number: int, counter: Iterable[int]) -> str:
         f'<p class="summary">{_esc(s.summary)}</p>',
     ]
     if s.tiles:
-        parts.append('<div class="tiles">' + "".join(_tile(t) for t in s.tiles) + "</div>")
+        parts.append('<div class="tiles">' + "".join(_tile(t, hows) for t in s.tiles) + "</div>")
     parts += [_figure(f, f"fig-{next(ids)}") for f in s.figures]
-    parts += [_table(t) for t in s.tables]
+    parts += [_table(t, hows) for t in s.tables]
     parts += [f'<p class="note">{_esc(n)}</p>' for n in s.notes]
     parts.append("</div></section>")
     return "".join(parts)
@@ -121,7 +167,9 @@ def render_html(run_id: str, config: str | None, sections: list[Section], offlin
         f"<span>{i:02d}</span> {_esc(s.title)}</a>"
         for i, s in enumerate(sections, start=1)
     )
-    body = "".join(_section(s, i, counter) for i, s in enumerate(sections, start=1))
+    hows = _Hows()
+    body = "".join(_section(s, i, counter, hows) for i, s in enumerate(sections, start=1))
+    body += "".join(hows.templates) + '<div id="how-pop" role="tooltip" hidden></div>'
     title = f"Run {run_id}" + (f" ({config})" if config else "")
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'

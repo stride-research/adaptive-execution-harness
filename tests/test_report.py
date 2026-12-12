@@ -12,7 +12,7 @@ import pytest
 
 from aeh.observe.report.build import SCHEMA_VERSION, build_report, write_report
 from aeh.observe.report.render import PLOTLY_CDN
-from aeh.observe.report.section import Section
+from aeh.observe.report.section import Explained, Section, TableCell
 
 RUNS = Path(__file__).parent / "fixtures" / "runs"
 ORDER = [
@@ -35,6 +35,11 @@ ORDER = [
 def run(tmp_path: Path) -> Path:
     shutil.copytree(RUNS / "44594", tmp_path / "44594_r0")
     return tmp_path / "44594_r0"
+
+
+def val(cell: TableCell) -> object:
+    """A table cell's value, explained or not."""
+    return cell.value if isinstance(cell, Explained) else cell
 
 
 def section(sections: list[Section], sid: str) -> Section:
@@ -79,8 +84,8 @@ def test_cost_by_stage_puts_all_gpu_time_on_fold(run: Path) -> None:
         "fold",
         "export",
     ]  # pipeline order, by first payload start
-    assert rows["fold"][5] == 100.0  # share of GPU busy
-    assert rows["dock"][4] is None  # no GPU task: blank, not 0
+    assert val(rows["fold"][5]) == 100.0  # share of GPU busy
+    assert val(rows["dock"][4]) is None  # no GPU task: blank, not 0
 
 
 def test_the_timeline_has_one_row_per_attempt_with_its_phases(run: Path) -> None:
@@ -100,7 +105,9 @@ def test_concurrency_peaks_at_the_eight_prescore_tasks(run: Path) -> None:
 def test_gpu_per_task_lists_the_four_folds(run: Path) -> None:
     table = section(build_report(run).sections, "gpu").tables[0]
     assert len(table.rows) == 4
-    assert round(sum(float(r[2]) for r in table.rows if r[2] is not None), 3) == 57.816
+    assert (
+        round(sum(float(str(val(r[2]))) for r in table.rows if val(r[2]) is not None), 3) == 57.816
+    )
 
 
 def test_s_has_every_phase_column_with_coordinator_phases_not_applicable(run: Path) -> None:
@@ -114,11 +121,11 @@ def test_s_has_every_phase_column_with_coordinator_phases_not_applicable(run: Pa
         "Payload",
         "Finish to terminal",
         "Result return",
-        "Created to terminal",
+        "Submitted to terminal",
         "End to end",
     ]
     ready = names.index("Ready wait")
-    assert all(row[ready] is None for row in attempts.tables[1].rows)
+    assert all(val(row[ready]) is None for row in attempts.tables[1].rows)
     assert {g.status for g in attempts.gaps} == {"not_applicable"}  # reasons in Data quality
 
 
@@ -215,10 +222,50 @@ def test_a_run_without_gpu_tasks_keeps_the_gpu_sections_shape(run: Path) -> None
 
 def test_the_cost_tree_shares(run: Path) -> None:
     rows = {
-        str(r[0]).strip("\u2003\u2514 "): r
+        str(r[0]).strip("\u2003\u2514 "): [val(c) for c in r]
         for r in section(build_report(run).sections, "cost").tables[0].rows
     }
     assert rows["CPU allocated"][2] == 100.0
     assert round(float(rows["used by the job"][2]), 1) == 7.0  # the CPU utilization
     assert round(float(rows["inside tasks"][3]), 1) == round(100 * 997.754 / 1103.889, 1)
     assert rows["CPU allocated"][3] == ""  # a root has no parent: blank, not n/a
+
+
+# Sections whose numbers are raw values read from a file, not derived.
+RAW_ONLY = {"environment", "data_quality"}
+
+
+def test_every_derived_number_explains_how_it_was_computed(run: Path) -> None:
+    unexplained = []
+    for s in build_report(run).sections:
+        if s.id in RAW_ONLY:
+            continue
+        unexplained += [f"{s.id}: tile {t.label}" for t in s.tiles if t.how is None]
+        for table in s.tables:
+            for row in table.rows:
+                for col, cell in zip(table.columns, row, strict=False):
+                    if isinstance(cell, Explained):
+                        assert cell.how.formula or cell.how.definition, (s.id, col.name)
+                        assert cell.how.numbers, (s.id, col.name)  # the run's own values
+                    elif isinstance(cell, int | float) and not isinstance(cell, bool):
+                        unexplained.append(f"{s.id}: {table.title} / {col.name} = {cell}")
+    assert unexplained == []
+
+
+def test_cpu_utilization_says_what_was_divided_by_what(run: Path) -> None:
+    tiles = {t.label: t for t in section(build_report(run).sections, "summary").tiles}
+    how = tiles["CPU utilization"].how
+    assert how is not None
+    assert how.formula == "CPU used by the job / CPU allocated"
+    assert how.numbers == "1,103.9 s / 15,744.0 s = 7.0 %"
+    assert [i.source for i in how.inputs] == [
+        "slurm/cgroup_cpu.stat (usage_usec at the job's end)",
+        "CPUs x allocation window",
+    ]
+
+
+def test_attempt_columns_carry_the_measures_own_definitions(run: Path) -> None:
+    attempts = section(build_report(run).sections, "attempts")
+    defs = {c.name: c.definition for c in attempts.tables[1].columns}
+    assert defs["Payload"] == "payload_finish minus payload_start, both written by the worker."
+    assert defs["Submitted to terminal"].startswith("the Handle's terminal minus submitted")

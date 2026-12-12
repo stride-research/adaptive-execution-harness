@@ -13,7 +13,7 @@ import re
 from typing import Any
 
 from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Cell, Column, Section, Table
+from aeh.observe.report.section import Column, Section, Table, TableCell
 
 
 def _field(text: str, key: str) -> str | None:
@@ -32,7 +32,7 @@ def build(run: RunData) -> Section:
     """Node, allocation, manifest, code versions, seeds and the pipeline configuration."""
     node, job = run.slurm.get("node.txt", ""), run.slurm.get("job.txt", "")
     m = run.manifest or {}
-    rows: list[list[Cell]] = [
+    rows: list[list[TableCell]] = [
         ["Node", _field(node, "NodeName")],
         ["Node CPUs", _field(node, "CPUTot")],
         ["Threads per core", _field(node, "ThreadsPerCore")],
@@ -59,7 +59,7 @@ def build(run: RunData) -> Section:
         + [[f"seed: {k}", str(v)] for k, v in sorted(m.get("seeds", {}).items())],
     )
     request = m.get("hardware", {}).get("request", {})
-    manifest_rows: list[list[Cell]] = [
+    manifest_rows: list[list[TableCell]] = [
         ["Configuration letter", m.get("config")],
         ["Configuration file", m.get("config_name")],
         ["Configuration SHA-256", m.get("config_sha256")],
@@ -79,7 +79,7 @@ def build(run: RunData) -> Section:
         versions,
         packages,
     ]
-    params: list[list[Cell]] = (
+    params: list[list[TableCell]] = (
         [[k, _text(v)] for k, v in run.config_used.items() if not k.startswith("_")]
         if run.config_used is not None
         else [["(not available)", "config.used.json is not in the run folder"]]

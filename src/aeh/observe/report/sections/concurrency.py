@@ -7,8 +7,9 @@ task-seconds over the allocation window (T25); the step chart shows how that ave
 from __future__ import annotations
 
 from aeh.observe.events.schema import RunEvent, TaskEvent
+from aeh.observe.report import explain as ex
 from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Figure, Gap, Section, Tile, not_drawn, value_of
+from aeh.observe.report.section import Figure, Gap, How, Section, Tile, not_drawn, value_of
 
 
 def build(run: RunData) -> Section:
@@ -49,15 +50,43 @@ def build(run: RunData) -> Section:
         idle += end - last if now == 0 else 0.0
         t.append(end)
         n.append(now)
+    peak = max(n)
+    at = t[n.index(peak)]
+    stretches = sum(1 for i in range(1, len(n)) if n[i] == 0 and n[i - 1] > 0)
     tiles = [
-        Tile("Peak", max(n), "count", "payloads running at the same moment"),
+        Tile(
+            "Peak",
+            peak,
+            "count",
+            "payloads running at the same moment",
+            How(
+                "highest count of payloads running at the same moment",
+                f"{peak} payloads, first reached {at:.1f} s after the run started",
+                [ex.inp("payload starts and finishes", len(edges), "count", ex.SRC_PAYLOAD_TIME)],
+                "Each payload start adds 1 and each finish subtracts 1; a finish counts before a "
+                "start at the same instant.",
+            ),
+        ),
         Tile(
             "Average",
             value_of(run.cost.average_concurrency, "concurrency: average", gaps),
             "tasks",
             "task-seconds over the allocation window",
+            ex.average_concurrency(run),
         ),
-        Tile("No task running", idle, "s", "between run start and end"),
+        Tile(
+            "No task running",
+            idle,
+            "s",
+            "between run start and end",
+            How(
+                "sum of the stretches with 0 payloads running, from run start to run end",
+                f"{idle:.1f} s over the run's {end:.1f} s" if end is not None else f"{idle:.1f} s",
+                [ex.inp("stretches back to 0", stretches, "count", ex.SRC_PAYLOAD_TIME)],
+                "Time the run did no task work: setup, waiting on the previous stage, collecting "
+                "results.",
+            ),
+        ),
     ]
     return Section(
         id="concurrency",
