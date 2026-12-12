@@ -113,14 +113,14 @@ def test_gpu_per_task_lists_the_four_folds(run: Path) -> None:
 def test_s_has_every_phase_column_with_coordinator_phases_not_applicable(run: Path) -> None:
     attempts = section(build_report(run).sections, "attempts")
     names = [c.name for c in attempts.tables[1].columns]
-    assert names[3:] == [
-        "Pre-start delay",
-        "Launch delay",
+    assert names[3:] == [  # in the order the events happen, then the two totals
         "Ready wait",
         "Dispatch delay",
+        "Pre-start delay",
+        "Launch delay",
         "Payload",
-        "Finish to terminal",
         "Result return",
+        "Finish to terminal",
         "Submitted to terminal",
         "End to end",
     ]

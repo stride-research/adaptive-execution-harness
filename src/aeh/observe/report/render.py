@@ -13,6 +13,7 @@ import importlib
 import json
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 from aeh.observe.report.section import Cell, Explained, Figure, How, Section, Table, Tile, show
 
@@ -106,7 +107,52 @@ def _table(t: Table, hows: _Hows) -> str:
     )
 
 
+_SOURCE_SLOT = {"handle": 1, "asyncflow": 2, "worker": 3, "coordinator": 7}
+
+
+def _lifecycle_svg(d: dict[str, Any]) -> str:
+    """The attempt lifecycle as a fixed SVG: event ticks on a line, intervals as brackets."""
+    events = d["events"]
+    left, step = 70, 860 / (len(events) - 1)
+    x = {e["name"]: left + i * step for i, e in enumerate(events)}
+    parts = [
+        '<svg class="lifecycle" viewBox="0 0 1000 350" role="img" '
+        'aria-label="Lifecycle of an attempt">'
+    ]
+    parts.append(f'<line x1="{left}" y1="84" x2="{left + 860}" y2="84" class="lc-axis"/>')
+    for i, e in enumerate(events):
+        cx, slot = x[e["name"]], _SOURCE_SLOT[e["source"]]
+        dy = 26 if i % 2 else 44  # stagger the names so long ones do not collide
+        parts.append(f'<circle cx="{cx:.0f}" cy="84" r="7" class="lc-dot s{slot}"/>')
+        parts.append(f'<text x="{cx:.0f}" y="{84 - dy}" class="lc-event">{_esc(e["name"])}</text>')
+    for iv in d["intervals"]:
+        x1, x2 = x[iv["from"]] + 4, x[iv["to"]] - 4
+        y = 130 + 46 * iv["row"]
+        cls = {"all": "lc-span", "coordinator": "lc-span lc-coord", "unmeasured": "lc-span lc-unm"}[
+            iv["kind"]
+        ]
+        parts.append(
+            f'<path d="M{x1:.0f} {y - 7} V{y} H{x2:.0f} V{y - 7}" class="{cls}"/>'
+            f'<text x="{(x1 + x2) / 2:.0f}" y="{y + 16}" class="lc-label">'
+            f"{_esc(iv['label'])}</text>"
+        )
+    for k, (key, label) in enumerate(d["sources"].items()):  # legend: two columns, two rows
+        lx, ly = left + 450 * (k % 2), 306 + 26 * (k // 2)
+        slot = _SOURCE_SLOT[key]
+        parts.append(
+            f'<circle cx="{lx}" cy="{ly - 4}" r="6" class="lc-dot s{slot}"/>'
+            f'<text x="{lx + 12}" y="{ly}" class="lc-legend">{_esc(label)}</text>'
+        )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
 def _figure(f: Figure, fig_id: str) -> str:
+    if f.kind == "lifecycle":  # a fixed diagram, drawn here rather than by Plotly
+        return (
+            f'<figure><h3>{_esc(f.title)}</h3><div class="lifecycle-box">{_lifecycle_svg(f.data)}'
+            f"</div><figcaption>{_esc(f.caption)}</figcaption></figure>"
+        )
     payload = json.dumps({"kind": f.kind, "data": f.data}).replace("</", "<\\/")
     scroll = ' class="chart-scroll"' if f.kind == "timeline" else ""
     return (

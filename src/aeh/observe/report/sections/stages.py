@@ -35,7 +35,16 @@ _COLUMNS = [
     Column("Attempts", "count", "Every attempt, retries included."),
     Column("Task-seconds", "s", ex.definition(stage_task_seconds)),
     Column("Span", "s", ex.definition(stage_execution_span_s)),
-    Column("Throughput", "per s", ex.definition(throughput_per_s)),
+    Column(
+        "Throughput (span)",
+        "per s",
+        "Completed tasks over the stage's own span: how fast it finished tasks while active.",
+    ),
+    Column(
+        "Throughput (run)",
+        "per s",
+        "Completed tasks over the run's wall time: the stage's contribution to the run's rate.",
+    ),
 ]
 
 
@@ -50,6 +59,7 @@ def _row(run: RunData, group: str, by: GroupBy, gaps: list[Gap]) -> list[TableCe
     task_s = stage_task_seconds(run.tasks, group, by)
     span = stage_execution_span_s(run.tasks, group, by)
     rate = throughput_per_s(run.tasks, group, wall, by)
+    rate_span = throughput_per_s(run.tasks, group, span, by)
     count_how = How(
         "count of the group's tasks and attempts",
         f"{counts.evaluations} tasks: {counts.completed} completed, {counts.failed} failed; "
@@ -88,7 +98,21 @@ def _row(run: RunData, group: str, by: GroupBy, gaps: list[Gap]) -> list[TableCe
             ),
         ),
         Explained(
-            value_of(rate, f"{where} throughput", gaps),
+            value_of(rate_span, f"{where} throughput (span)", gaps),
+            How(
+                "completed tasks / the stage's span",
+                f"{counts.completed} / {show(span.value, 's')} = {show(rate_span.value, 'per s')}"
+                if rate_span.value is not None
+                else ex.missing(rate_span),
+                [
+                    ex.inp("completed tasks", counts.completed, "count", "terminal events"),
+                    ex.inp("span", span.value, "s", "last payload_finish - first payload_start"),
+                ],
+                ex.definition(throughput_per_s),
+            ),
+        ),
+        Explained(
+            value_of(rate, f"{where} throughput (run)", gaps),
             How(
                 "completed tasks / run wall time",
                 f"{counts.completed} / {show(wall.value, 's')} = {show(rate.value, 'per s')}"

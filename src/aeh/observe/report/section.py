@@ -18,7 +18,7 @@ _STRICT = ConfigDict(strict=True)
 
 Cell = str | int | float | None
 SectionStatus = Literal["shown", "placeholder", "not_applicable"]
-FigureKind = Literal["timeline", "step", "bars", "split", "overlay"]
+FigureKind = Literal["timeline", "step", "bars", "split", "overlay", "lifecycle"]
 
 
 @dataclass(frozen=True, config=_STRICT)
@@ -111,7 +111,8 @@ class Figure:
     """A chart, as data. ``kind`` picks the drawing recipe in ``render.py``.
 
     Attributes:
-        kind: ``timeline``, ``step``, ``bars``, ``split`` or ``overlay``.
+        kind: ``timeline``, ``step``, ``bars``, ``split`` or ``overlay`` (Plotly charts), or
+            ``lifecycle`` (a fixed diagram drawn as SVG by ``render.py``).
         title: Shown above the chart.
         data: What the recipe needs; each section documents its own.
         caption: How to read the chart, in one or two sentences.

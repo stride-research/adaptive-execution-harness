@@ -29,6 +29,7 @@ from aeh.observe.report.data import RunData
 from aeh.observe.report.section import (
     Column,
     Explained,
+    Figure,
     Gap,
     How,
     Section,
@@ -39,19 +40,102 @@ from aeh.observe.report.section import (
 )
 from aeh.observe.state.task import Attempt
 
+# The lifecycle diagram, the same in every report: each event with who records it, and each
+# measured interval between two events. "coordinator" marks what exists only in H, D and G.
+LIFECYCLE: dict[str, Any] = {
+    "events": [
+        {"name": "created", "source": "handle"},
+        {"name": "ready", "source": "asyncflow"},
+        {"name": "admitted", "source": "coordinator"},
+        {"name": "submitted", "source": "asyncflow"},
+        {"name": "backend_started", "source": "asyncflow"},
+        {"name": "payload_start", "source": "worker"},
+        {"name": "payload_finish", "source": "worker"},
+        {"name": "result_available", "source": "coordinator"},
+        {"name": "terminal", "source": "handle"},
+    ],
+    "intervals": [  # label, from event, to event, row, kind
+        {"label": "dependencies", "from": "created", "to": "ready", "row": 0, "kind": "unmeasured"},
+        {"label": "Ready wait", "from": "ready", "to": "admitted", "row": 0, "kind": "coordinator"},
+        {
+            "label": "Dispatch delay",
+            "from": "admitted",
+            "to": "submitted",
+            "row": 0,
+            "kind": "coordinator",
+        },
+        {
+            "label": "Pre-start delay",
+            "from": "submitted",
+            "to": "backend_started",
+            "row": 0,
+            "kind": "all",
+        },
+        {
+            "label": "Launch delay",
+            "from": "backend_started",
+            "to": "payload_start",
+            "row": 0,
+            "kind": "all",
+        },
+        {
+            "label": "Payload",
+            "from": "payload_start",
+            "to": "payload_finish",
+            "row": 0,
+            "kind": "all",
+        },
+        {
+            "label": "Result return",
+            "from": "payload_finish",
+            "to": "result_available",
+            "row": 0,
+            "kind": "coordinator",
+        },
+        {
+            "label": "Finish to terminal",
+            "from": "payload_finish",
+            "to": "terminal",
+            "row": 1,
+            "kind": "all",
+        },
+        {
+            "label": "Submitted to terminal",
+            "from": "submitted",
+            "to": "terminal",
+            "row": 2,
+            "kind": "all",
+        },
+        {
+            "label": "End to end",
+            "from": "submitted",
+            "to": "result_available",
+            "row": 3,
+            "kind": "coordinator",
+        },
+    ],
+    "sources": {
+        "handle": "AEH Handle (parent process)",
+        "asyncflow": "AsyncFlow (parent process)",
+        "coordinator": "AEH Coordinator (parent process; H, D, G only)",
+        "worker": "AEH worker (the task's process)",
+    },
+}
+
 
 def build(run: RunData) -> Section:
-    """One row per attempt with every phase, and a summary row per phase."""
+    """The lifecycle diagram, one row per attempt with every phase, and a row per phase."""
     cfg = run.config
     # (column, the measure, how to call it): the measure's docstring gives the definition.
+    # In the order they happen (see LIFECYCLE), then the two totals.
     measures: list[tuple[str, Callable[..., Any], Callable[[Attempt], Measurement]]] = [
-        ("Pre-start delay", pre_start_delay_s, pre_start_delay_s),
-        ("Launch delay", launch_delay_s, launch_delay_s),
         ("Ready wait", ready_wait_s, lambda a: ready_wait_s(a, cfg)),
         ("Dispatch delay", dispatch_delay_s, lambda a: dispatch_delay_s(a, cfg)),
+        ("Pre-start delay", pre_start_delay_s, pre_start_delay_s),
+        ("Launch delay", launch_delay_s, launch_delay_s),
         ("Payload", payload_wall_s, payload_wall_s),
-        ("Finish to terminal", payload_to_terminal_s, payload_to_terminal_s),
         ("Result return", result_return_delay_s, lambda a: result_return_delay_s(a, cfg)),
+        ("Finish to terminal", payload_to_terminal_s, payload_to_terminal_s),
         ("Submitted to terminal", time_to_terminal_s, time_to_terminal_s),
         ("End to end", attempt_e2e_s, lambda a: attempt_e2e_s(a, cfg)),
     ]
@@ -114,6 +198,17 @@ def build(run: RunData) -> Section:
             "terminal and submitted to terminal are their versions in every configuration. Hover "
             "a cell for the two events subtracted and their times."
         ),
+        figures=[
+            Figure(
+                "lifecycle",
+                "Lifecycle of an attempt",
+                LIFECYCLE,
+                "Each tick is an event, coloured by who records it; each bracket is a column of "
+                "the tables below (the later event minus the earlier one). Dashed: needs the "
+                "Coordinator, so n/a in S and A. 'dependencies' (created to ready) is not "
+                "measured.",
+            )
+        ],
         tables=[
             Table(
                 "Summary per phase",

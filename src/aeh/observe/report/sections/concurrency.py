@@ -83,8 +83,8 @@ def build(run: RunData) -> Section:
                 "sum of the stretches with 0 payloads running, from run start to run end",
                 f"{idle:.1f} s over the run's {end:.1f} s" if end is not None else f"{idle:.1f} s",
                 [ex.inp("stretches back to 0", stretches, "count", ex.SRC_PAYLOAD_TIME)],
-                "Time the run did no task work: setup, waiting on the previous stage, collecting "
-                "results.",
+                "Time no task payload ran: setup, the parent's own work between stages, launch "
+                "gaps, and wrap-up.",
             ),
         ),
     ]
@@ -93,8 +93,12 @@ def build(run: RunData) -> Section:
         title="Concurrency",
         status="shown",
         summary=(
-            "How many task payloads were running at each moment. Flat stretches at 0 are the run "
-            "doing no task work: setup, waiting on the previous stage, or collecting results."
+            "How many task payloads were running at each moment. A stage waiting on the previous "
+            "one is not at 0, because the previous stage's tasks are running. Stretches at 0 are "
+            "time when no task payload ran at all: setup before the first task, the parent's own "
+            "work between stages (building the next stage's inputs, selecting candidates, "
+            "collecting results), the launch gap between a task's creation and its payload start, "
+            "and wrap-up after the last task."
         ),
         tiles=tiles,
         figures=[
