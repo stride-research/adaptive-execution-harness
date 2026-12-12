@@ -20,8 +20,13 @@ python -m aeh.observe.report <run_dir> --offline  # embeds Plotly; needs the ext
 
 `report.json` holds the same content as data, with a `schema_version`, for cross-run comparisons.
 
+Every report carries a **validation verdict** (section 11, a banner under the title, and
+`verdict` at the top of `report.json`): **PASS**, **WARN** (usable, with caveats) or **FAIL**
+(broken or incomplete records, not usable as evidence). It comes from 14 checks in five gates:
+trace, identity, timing, completeness and allocation (`sections/validation.py`).
+
 Sections, in order: summary, environment, cost, cost by stage, timeline, concurrency, GPU per task,
-stages, attempts, observation overhead (placeholder), validation (placeholder), data quality.
+stages, attempts, observation overhead (placeholder), validation, data quality.
 Every configuration gets the same sections; one that does not apply to a run says so instead of
 disappearing, and every value that is not plainly measured is listed in data quality with its
 reason, never shown as zero.

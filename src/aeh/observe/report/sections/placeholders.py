@@ -22,16 +22,3 @@ def overhead(run: RunData) -> Section:
             "confirmed with Matteo."
         ),
     )
-
-
-def validation(run: RunData) -> Section:
-    """Validator verdict (T26): not built yet."""
-    return Section(
-        id="validation",
-        title="Validation",
-        status="placeholder",
-        summary=(
-            "Not yet built (T26). It will check the run's records for consistency, for example a "
-            "GPU task without a GPU reading, or the whole job using less CPU than its tasks."
-        ),
-    )

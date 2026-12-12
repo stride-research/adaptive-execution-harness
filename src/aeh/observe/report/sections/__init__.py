@@ -21,6 +21,7 @@ from aeh.observe.report.sections import (
     stages,
     summary,
     timeline,
+    validation,
 )
 
 SECTIONS: list[Callable[[RunData], Section]] = [
@@ -34,5 +35,5 @@ SECTIONS: list[Callable[[RunData], Section]] = [
     stages.build,
     attempts.build,
     placeholders.overhead,
-    placeholders.validation,
+    validation.build,
 ]

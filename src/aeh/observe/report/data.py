@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
@@ -12,10 +13,11 @@ from pydantic.dataclasses import dataclass
 from aeh.observe.events.reader import read_run_events
 from aeh.observe.events.schema import Event, RunEvent, TaskEvent
 from aeh.observe.measures.run.cost import CostProfile, cost_profile
+from aeh.observe.measures.status import Measurement, Status
 from aeh.observe.run.allocation import Allocation, read_allocation
 from aeh.observe.run.slurm import SLURM_DIR
 from aeh.observe.state.rebuild import rebuild_tasks
-from aeh.observe.state.task import Task
+from aeh.observe.state.task import IllegalTransition, Task
 
 
 @dataclass(frozen=True, config=ConfigDict(strict=True, arbitrary_types_allowed=True))
@@ -38,6 +40,8 @@ class RunData:
         t0: The run's time origin: ``run_started`` on the driver's monotonic clock.
         clock_id: The clock ``t0`` is on; events on another clock cannot be placed on the axis.
         stages: Stage names in pipeline order (by first payload start).
+        trace_error: Why the tasks could not be rebuilt (a broken lifecycle), or None. Then
+            ``tasks`` is empty and the cost profile is not computed; the validation says FAIL.
     """
 
     run_dir: Path
@@ -55,6 +59,7 @@ class RunData:
     t0: int | None
     clock_id: str | None
     stages: list[str]
+    trace_error: str | None = None
 
     def at(self, ev: Event | None) -> float | None:
         """Seconds from the run's start to ``ev``, or None if it is not on the run's clock."""
@@ -73,12 +78,21 @@ def load_run(run_dir: Path) -> RunData:
     Returns:
         The run.
 
+    A broken trace (events that break a task's lifecycle rules) does not stop the report: the
+    tasks are left empty, ``trace_error`` says why, and the validation section fails the run.
+
     Raises:
         FileNotFoundError: If it has no events directory.
     """
     run_dir = Path(run_dir)
     run = read_run_events(run_dir / "events")
-    tasks = list(rebuild_tasks(run.events).values())
+    trace_error: str | None = None
+    try:
+        tasks = list(rebuild_tasks(run.events).values())
+        cost = cost_profile(run_dir)
+    except (IllegalTransition, ValueError) as err:
+        tasks, trace_error = [], f"{type(err).__name__}: {err}"
+        cost = _unknown_cost(f"the trace is broken: {err}")
     manifest_file = run_dir / "manifest.json"
     manifest = json.loads(manifest_file.read_text()) if manifest_file.exists() else None
     config_file = run_dir / "config.used.json"
@@ -112,8 +126,16 @@ def load_run(run_dir: Path) -> RunData:
         tasks=tasks,
         allocation=allocation,
         allocation_error=allocation_error,
-        cost=cost_profile(run_dir),
+        cost=cost,
         t0=origin.t_mono if origin else None,
         clock_id=origin.clock_id if origin else None,
         stages=sorted(first_start, key=lambda s: first_start[s]),
+        trace_error=trace_error,
     )
+
+
+def _unknown_cost(reason: str) -> CostProfile:
+    """A cost profile with every figure ``not_collected`` for ``reason`` (a broken trace)."""
+    unknown = Measurement(Status.NOT_COLLECTED, reason=reason, scope="run")
+    figures = {f.name: unknown for f in fields(CostProfile) if f.type == "Measurement"}
+    return CostProfile(allocation=None, event_problems=[], **figures)

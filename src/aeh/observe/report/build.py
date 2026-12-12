@@ -10,11 +10,11 @@ from pydantic.dataclasses import dataclass
 from aeh.observe.report.data import load_run
 from aeh.observe.report.render import render_html
 from aeh.observe.report.section import Section
-from aeh.observe.report.sections import SECTIONS, data_quality
+from aeh.observe.report.sections import SECTIONS, data_quality, validation
 
 # Bump when a section's id or a table's columns change meaning, so readers of report.json
 # (a later cross-run comparison) can tell versions apart.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: adds verdict and verdict_detail
 HTML_FILE = "report.html"
 JSON_FILE = "report.json"
 
@@ -26,6 +26,8 @@ class Report:
     schema_version: int
     run_id: str
     config: str | None
+    verdict: str  # PASS, WARN or FAIL (see sections/validation.py)
+    verdict_detail: str
     sections: list[Section]
 
 
@@ -44,7 +46,15 @@ def build_report(run_dir: Path) -> Report:
     run = load_run(run_dir)
     sections = [build(run) for build in SECTIONS]
     sections.append(data_quality.build(run, sections))
-    return Report(SCHEMA_VERSION, run.run_id, run.config, sections)
+    found = validation.checks(run)
+    return Report(
+        SCHEMA_VERSION,
+        run.run_id,
+        run.config,
+        validation.verdict(found),
+        validation.summary_line(found),
+        sections,
+    )
 
 
 def write_report(run_dir: Path, offline: bool = False) -> tuple[Path, Path]:
@@ -60,6 +70,14 @@ def write_report(run_dir: Path, offline: bool = False) -> tuple[Path, Path]:
     """
     report = build_report(run_dir)
     html, data = Path(run_dir) / HTML_FILE, Path(run_dir) / JSON_FILE
-    html.write_text(render_html(report.run_id, report.config, report.sections, offline))
+    html.write_text(
+        render_html(
+            report.run_id,
+            report.config,
+            report.sections,
+            offline,
+            (report.verdict, report.verdict_detail),
+        )
+    )
     data.write_bytes(TypeAdapter(Report).dump_json(report, indent=2))
     return html, data

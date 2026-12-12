@@ -63,10 +63,10 @@ def test_every_report_has_the_same_sections_in_the_same_order(run: Path) -> None
     )
 
 
-def test_overhead_and_validation_are_placeholders_until_built(run: Path) -> None:
+def test_overhead_is_a_placeholder_and_validation_is_built(run: Path) -> None:
     sections = build_report(run).sections
     assert section(sections, "overhead").status == "placeholder"
-    assert section(sections, "validation").status == "placeholder"
+    assert section(sections, "validation").status == "shown"
 
 
 def test_the_summary_headline_numbers(run: Path) -> None:
