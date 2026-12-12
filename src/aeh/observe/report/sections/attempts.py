@@ -144,6 +144,7 @@ def build(run: RunData) -> Section:
     order = {s: i for i, s in enumerate(run.stages)}
     rows: list[list[TableCell]] = []
     values: list[list[float | None]] = [[] for _ in measures]
+    subs: list[str] = []  # each attempt's sub-stage, in the same order as values
     for task in sorted(run.tasks, key=lambda t: (order.get(t.stage or "", 99), str(t.id))):
         for k, attempt in sorted(task.attempts.items()):
             label = str(task.id).removeprefix("t-") + (f" (attempt {k})" if k > 1 else "")
@@ -153,57 +154,21 @@ def build(run: RunData) -> Section:
                 v = value_of(m, f"attempts: {name}", gaps)
                 values[i].append(v)
                 cells.append(Explained(v, ex.phase(name, attempt, m, fn)))
+            subs.append(task.sub_stage)
             outcome = attempt.outcome.value if attempt.outcome else "unfinished"
             rows.append([label, task.stage, outcome, *cells])
     columns = [Column("Attempt"), Column("Stage"), Column("Outcome")]
     columns += [Column(name, "s", ex.definition(fn)) for name, fn, _ in measures]
-    stats: list[list[TableCell]] = []
-    for i, (name, fn, _) in enumerate(measures):
-        vals = [v for v in values[i] if v is not None]
-        n = len(vals)
-
-        def stat(label: str, value: float | None, how: str, n: int = n) -> Explained:
-            return Explained(
-                value,
-                How(
-                    how,
-                    f"{label} of {n} values = {show(value, 's')}"
-                    if value is not None
-                    else f"needs more values (has {n})",
-                ),
-            )
-
-        stats.append(
-            [
-                name,
-                Explained(
-                    n,
-                    How(
-                        "attempts with a measured value",
-                        f"{n} of {len(values[i])} attempts",
-                        definition=ex.definition(fn),
-                    ),
-                ),
-                stat("min", min(vals) if vals else None, "smallest of the measured attempts"),
-                stat(
-                    "median",
-                    median(vals) if vals else None,
-                    "middle value of the measured attempts",
-                ),
-                stat("mean", fmean(vals) if vals else None, "sum of the values / their count"),
-                stat(
-                    "std",
-                    stdev(vals) if n >= 2 else None,
-                    "sample standard deviation: spread around the mean (needs 2 values)",
-                ),
-                stat(
-                    "90th percentile",
-                    quantiles(vals, n=10, method="inclusive")[8] if n >= 2 else None,
-                    "value below which 90 % of the measured attempts fall (needs 2 values)",
-                ),
-                stat("max", max(vals) if vals else None, "largest of the measured attempts"),
-            ]
-        )
+    stats = [
+        [name, *_stats(vals, fn)] for (name, fn, _), vals in zip(measures, values, strict=True)
+    ]
+    order_subs = sorted(set(subs), key=lambda x: (order.get(_stage_of(run, x), 99), x))
+    by_sub: list[list[TableCell]] = []
+    for sub in order_subs:
+        for (name, fn, _), vals in zip(measures, values, strict=True):
+            mine = [v for v, owner in zip(vals, subs, strict=True) if owner == sub]
+            if any(v is not None for v in mine):  # phases this configuration records
+                by_sub.append([sub, name, *_stats(mine, fn)])
     return Section(
         id="attempts",
         title="Attempts",
@@ -229,17 +194,13 @@ def build(run: RunData) -> Section:
         tables=[
             Table(
                 "Summary per phase",
-                [
-                    Column("Phase"),
-                    Column("Measured", "count", "Attempts with a measured value for this phase."),
-                    Column("Min", "s"),
-                    Column("Median", "s"),
-                    Column("Mean", "s"),
-                    Column("Std", "s", "Sample standard deviation: how spread out the values are."),
-                    Column("P90", "s", "90th percentile: 90 % of the attempts took at most this."),
-                    Column("Max", "s"),
-                ],
+                _STAT_COLUMNS,
                 stats,
+            ),
+            Table(
+                "Summary per phase, by sub-stage",
+                [Column("Sub-stage"), *_STAT_COLUMNS],
+                by_sub,
             ),
             Table("Every attempt", columns, rows),
         ],
@@ -256,3 +217,59 @@ def _dedupe(gaps: list[Gap]) -> list[Gap]:
         Gap(where=f"{w} ({n} attempts)" if n > 1 else w, status=s, reason=r)
         for (w, s, r), n in seen.items()
     ]
+
+
+_STAT_COLUMNS = [
+    Column("Phase"),
+    Column("Measured", "count", "Attempts with a measured value for this phase."),
+    Column("Min", "s"),
+    Column("Median", "s"),
+    Column("Mean", "s"),
+    Column("Std", "s", "Sample standard deviation: how spread out the values are."),
+    Column("P90", "s", "90th percentile: 90 % of the attempts took at most this."),
+    Column("Max", "s"),
+]
+
+
+def _stats(values: list[float | None], fn: Callable[..., Any]) -> list[TableCell]:
+    """Count, min, median, mean, std, 90th percentile and max of one phase, each explained."""
+    vals = [v for v in values if v is not None]
+    n = len(vals)
+
+    def stat(label: str, value: float | None, how: str) -> Explained:
+        numbers = (
+            f"{label} of {n} values = {show(value, 's')}"
+            if value is not None
+            else (f"needs more values (has {n})")
+        )
+        return Explained(value, How(how, numbers))
+
+    return [
+        Explained(
+            n,
+            How(
+                "attempts with a measured value",
+                f"{n} of {len(values)} attempts",
+                definition=ex.definition(fn),
+            ),
+        ),
+        stat("min", min(vals) if vals else None, "smallest of the measured attempts"),
+        stat("median", median(vals) if vals else None, "middle value of the measured attempts"),
+        stat("mean", fmean(vals) if vals else None, "sum of the values / their count"),
+        stat(
+            "std",
+            stdev(vals) if n >= 2 else None,
+            "sample standard deviation: spread around the mean (needs 2 values)",
+        ),
+        stat(
+            "90th percentile",
+            quantiles(vals, n=10, method="inclusive")[8] if n >= 2 else None,
+            "value below which 90 % of the measured attempts fall (needs 2 values)",
+        ),
+        stat("max", max(vals) if vals else None, "largest of the measured attempts"),
+    ]
+
+
+def _stage_of(run: RunData, sub_stage: str) -> str:
+    """The stage a sub-stage belongs to, for ordering."""
+    return next((t.stage or "" for t in run.tasks if t.sub_stage == sub_stage), "")

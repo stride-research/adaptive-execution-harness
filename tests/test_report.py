@@ -12,7 +12,7 @@ import pytest
 
 from aeh.observe.report.build import SCHEMA_VERSION, build_report, write_report
 from aeh.observe.report.render import PLOTLY_CDN
-from aeh.observe.report.section import Explained, Section, TableCell
+from aeh.observe.report.section import Explained, Section, Table, TableCell
 
 RUNS = Path(__file__).parent / "fixtures" / "runs"
 ORDER = [
@@ -40,6 +40,12 @@ def run(tmp_path: Path) -> Path:
 def val(cell: TableCell) -> object:
     """A table cell's value, explained or not."""
     return cell.value if isinstance(cell, Explained) else cell
+
+
+def table(s: Section, title: str) -> Table:
+    """A section's table, by its title."""
+    (found,) = [t for t in s.tables if t.title == title]
+    return found
 
 
 def section(sections: list[Section], sid: str) -> Section:
@@ -112,7 +118,7 @@ def test_gpu_per_task_lists_the_four_folds(run: Path) -> None:
 
 def test_s_has_every_phase_column_with_coordinator_phases_not_applicable(run: Path) -> None:
     attempts = section(build_report(run).sections, "attempts")
-    names = [c.name for c in attempts.tables[1].columns]
+    names = [c.name for c in table(attempts, "Every attempt").columns]
     assert names[3:] == [  # in the order the events happen, then the two totals
         "Ready wait",
         "Dispatch delay",
@@ -125,7 +131,7 @@ def test_s_has_every_phase_column_with_coordinator_phases_not_applicable(run: Pa
         "Submitted to result",
     ]
     ready = names.index("Ready wait")
-    assert all(val(row[ready]) is None for row in attempts.tables[1].rows)
+    assert all(val(row[ready]) is None for row in table(attempts, "Every attempt").rows)
     assert {g.status for g in attempts.gaps} == {"not_applicable"}  # reasons in Data quality
 
 
@@ -266,6 +272,16 @@ def test_cpu_utilization_says_what_was_divided_by_what(run: Path) -> None:
 
 def test_attempt_columns_carry_the_measures_own_definitions(run: Path) -> None:
     attempts = section(build_report(run).sections, "attempts")
-    defs = {c.name: c.definition for c in attempts.tables[1].columns}
+    defs = {c.name: c.definition for c in table(attempts, "Every attempt").columns}
     assert defs["Payload"] == "payload_finish minus payload_start, both written by the worker."
     assert defs["Submitted to terminal"].startswith("the Handle's terminal minus submitted")
+
+
+def test_phase_statistics_by_sub_stage(run: Path) -> None:
+    by_sub = table(
+        section(build_report(run).sections, "attempts"), "Summary per phase, by sub-stage"
+    )
+    rows = {(r[0], r[1]): r for r in by_sub.rows}
+    assert ("fold_oligomer", "Payload") in rows and ("prescore", "Payload") in rows
+    assert ("fold_oligomer", "Ready wait") not in rows  # S records no admission: no empty rows
+    assert val(rows[("prescore", "Payload")][2]) == 8  # eight prescore attempts measured
