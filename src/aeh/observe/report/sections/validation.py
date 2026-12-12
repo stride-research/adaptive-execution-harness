@@ -47,13 +47,24 @@ class Check:
     detail: str
 
 
-def _check(gate: str, name: str, problems: list[str], ok: str, bad: Result = "fail") -> Check:
-    """A check that passes when ``problems`` is empty, else gets ``bad`` and lists them."""
+def _check(gate: str, name: str, problems: list[str], ok: str, severity: Result = "fail") -> Check:
+    """A check that passes when ``problems`` is empty; otherwise it gets ``severity``.
+
+    Args:
+        gate: The gate it belongs to.
+        name: What it checks.
+        problems: What was found wrong; empty means the check passed.
+        ok: The detail shown when it passed, e.g. ``all 24 tasks``.
+        severity: ``fail`` (the run is not usable) or ``warn`` (usable, with a caveat).
+
+    Returns:
+        The check, its detail listing the problems (at most ``_LISTED``, then "and N more").
+    """
     if not problems:
         return Check(gate, name, "pass", ok)
     listed = ", ".join(problems[:_LISTED])
     more = f", and {len(problems) - _LISTED} more" if len(problems) > _LISTED else ""
-    return Check(gate, name, bad, listed + more)
+    return Check(gate, name, severity, listed + more)
 
 
 def _name(task_id: object) -> str:
@@ -87,13 +98,14 @@ class Validation:
     @property
     def summary(self) -> str:
         """One line: what failed (or else what warned), or that every check passed."""
-        bad = [c for c in self.checks if c.result == "fail"] or [
-            c for c in self.checks if c.result == "warn"
-        ]
-        if not bad:
+        failures = [c for c in self.checks if c.result == "fail"]
+        warnings = [c for c in self.checks if c.result == "warn"]
+        reported = failures or warnings  # the failures if any, else the warnings
+        if not reported:
             return f"all {len(self.checks)} checks passed"
-        more = f"; and {len(bad) - 3} more" if len(bad) > 3 else ""
-        return "; ".join(f"{c.name}: {c.detail}" for c in bad[:3]) + more
+        first = "; ".join(f"{c.name}: {c.detail}" for c in reported[:3])
+        rest = f"; and {len(reported) - 3} more" if len(reported) > 3 else ""
+        return first + rest
 
     @property
     def how(self) -> How:
@@ -175,14 +187,14 @@ class Validation:
                 "AEH and cnio_usecase checkouts clean",
                 [f"uncommitted changes in {r}" for r in dirty],
                 "both clean",
-                bad="warn",
+                severity="warn",
             ),
             _check(
                 "identity",
                 "config.used.json present",
                 [] if config is not None else ["missing: the run's parameters are unknown"],
                 f"{len(config or {})} parameters",
-                bad="warn",
+                severity="warn",
             ),
         ]
 
@@ -243,7 +255,7 @@ class Validation:
                 "no task failed",
                 [_name(t.id) for t, a in last if a.outcome is Outcome.FAILED],
                 "none failed",
-                bad="warn",
+                severity="warn",
             ),
         ]
 
@@ -269,7 +281,7 @@ class Validation:
                 "whole-job CPU captured (cgroup)",
                 [] if cgroup_ok else ["missing: CPU used outside tasks and idle CPU are unknown"],
                 f"{a.job_cpu_s:,.1f} CPU-s" if a and a.job_cpu_s is not None else "",
-                bad="warn",
+                severity="warn",
             ),
             _check(
                 "allocation",
@@ -280,7 +292,7 @@ class Validation:
                     if not isinstance(f.attrs.get("gpu_busy_s"), int | float)
                 ],
                 f"all {len(gpu_finishes)} GPU payloads" if gpu_finishes else "no GPU task",
-                bad="warn",
+                severity="warn",
             ),
         ]
 
