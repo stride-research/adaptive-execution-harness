@@ -11,7 +11,7 @@ from aeh.observe.measures.run.wall import run_wall_s
 from aeh.observe.report import explain as ex
 from aeh.observe.report.data import RunData
 from aeh.observe.report.section import Column, Gap, How, Section, Table, Tile, show, value_of
-from aeh.observe.report.sections import validation
+from aeh.observe.report.sections.validation import Validation
 
 
 def build(run: RunData) -> Section:
@@ -38,14 +38,14 @@ def build(run: RunData) -> Section:
         ],
         ex.definition(run_wall_s),
     )
-    found = validation.checks(run)
+    check = Validation(run)
     tiles = [
         Tile(
             "Verdict",
-            validation.verdict(found),
+            check.verdict,
             "text",
-            validation.summary_line(found),
-            validation.verdict_how(found),
+            check.summary,
+            check.how,
         ),
         Tile(
             "Configuration",

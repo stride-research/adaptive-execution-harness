@@ -11,7 +11,7 @@ import pytest
 
 from aeh.observe.report.build import build_report
 from aeh.observe.report.data import load_run
-from aeh.observe.report.sections.validation import Check, checks, verdict
+from aeh.observe.report.sections.validation import Check, Validation
 
 RUN = Path(__file__).parent / "fixtures" / "runs" / "44594"
 
@@ -23,7 +23,7 @@ def run(tmp_path: Path) -> Path:
 
 
 def found(run_dir: Path) -> dict[str, Check]:
-    return {c.name: c for c in checks(load_run(run_dir))}
+    return {c.name: c for c in Validation(load_run(run_dir)).checks}
 
 
 def edit_events(run_dir: Path, keep: object) -> None:
@@ -65,7 +65,7 @@ def test_a_dirty_checkout_warns(run: Path) -> None:
     manifest = json.loads((run / "manifest.json").read_text())
     manifest["versions"]["checkouts"]["aeh"]["state"] = "dirty"
     (run / "manifest.json").write_text(json.dumps(manifest))
-    c = found(run)["AEH and cnio_usecase commits recorded and clean"]
+    c = found(run)["AEH and cnio_usecase checkouts clean"]
     assert (c.result, c.detail) == ("warn", "uncommitted changes in aeh")
 
 
@@ -114,7 +114,7 @@ def test_a_failed_task_warns(run: Path) -> None:
 def test_no_cgroup_warns(run: Path) -> None:
     (run / "slurm" / "cgroup_cpu.stat").unlink()
     assert found(run)["whole-job CPU captured (cgroup)"].result == "warn"
-    assert verdict(list(found(run).values())) == "WARN"
+    assert Validation(load_run(run)).verdict == "WARN"
 
 
 def test_an_unreadable_allocation_fails(run: Path) -> None:
@@ -122,7 +122,7 @@ def test_an_unreadable_allocation_fails(run: Path) -> None:
     c = found(run)
     assert c["Slurm allocation readable"].result == "fail"
     assert c["whole-job CPU captured (cgroup)"].result == "warn"  # a warning and a failure:
-    assert verdict(list(c.values())) == "FAIL"  # the failure wins
+    assert Validation(load_run(run)).verdict == "FAIL"  # the failure wins
 
 
 def test_a_gpu_task_without_a_reading_warns(run: Path) -> None:
@@ -143,3 +143,24 @@ def test_report_json_carries_the_verdict_at_its_top(run: Path) -> None:
     _, data = write_report(run)
     top = json.loads(data.read_text())
     assert (top["schema_version"], top["verdict"]) == (2, "PASS")
+
+
+def test_the_discord_message_leads_with_the_verdict(
+    run: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aeh.observe.report import post
+    from aeh.observe.report.build import write_report
+
+    write_report(run)
+    text = post.message(run)
+    assert text.startswith("**PASS** Execution report, run 44594_r0 (configuration S)")
+    assert "Validation: all 15 checks passed" in text
+
+    env = tmp_path / ".env"
+    env.write_text('# webhook\nexport DISCORD_WEBHOOK_URL="https://example.invalid/hook"\n')
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "set-so-pytest-restores-it")
+    monkeypatch.delenv("DISCORD_WEBHOOK_URL")
+    post.load_env_file(env)
+    import os
+
+    assert os.environ["DISCORD_WEBHOOK_URL"] == "https://example.invalid/hook"

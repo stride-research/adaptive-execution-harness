@@ -10,7 +10,8 @@ from pydantic.dataclasses import dataclass
 from aeh.observe.report.data import load_run
 from aeh.observe.report.render import render_html
 from aeh.observe.report.section import Section
-from aeh.observe.report.sections import SECTIONS, data_quality, validation
+from aeh.observe.report.sections import SECTIONS, data_quality
+from aeh.observe.report.sections.validation import Validation
 
 # Bump when a section's id or a table's columns change meaning, so readers of report.json
 # (a later cross-run comparison) can tell versions apart.
@@ -46,15 +47,8 @@ def build_report(run_dir: Path) -> Report:
     run = load_run(run_dir)
     sections = [build(run) for build in SECTIONS]
     sections.append(data_quality.build(run, sections))
-    found = validation.checks(run)
-    return Report(
-        SCHEMA_VERSION,
-        run.run_id,
-        run.config,
-        validation.verdict(found),
-        validation.summary_line(found),
-        sections,
-    )
+    check = Validation(run)
+    return Report(SCHEMA_VERSION, run.run_id, run.config, check.verdict, check.summary, sections)
 
 
 def write_report(run_dir: Path, offline: bool = False) -> tuple[Path, Path]:
@@ -71,13 +65,7 @@ def write_report(run_dir: Path, offline: bool = False) -> tuple[Path, Path]:
     report = build_report(run_dir)
     html, data = Path(run_dir) / HTML_FILE, Path(run_dir) / JSON_FILE
     html.write_text(
-        render_html(
-            report.run_id,
-            report.config,
-            report.sections,
-            offline,
-            (report.verdict, report.verdict_detail),
-        )
+        render_html(report.run_id, report.config, report.sections, offline, report.schema_version)
     )
     data.write_bytes(TypeAdapter(Report).dump_json(report, indent=2))
     return html, data

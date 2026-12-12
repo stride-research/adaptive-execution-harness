@@ -109,11 +109,3 @@ svg.lifecycle { width: 100%; min-width: 760px; height: auto; display: block; }
 .lc-span.lc-unm { stroke: var(--neutral-2); stroke-dasharray: 2 3; }
 .lc-label { font: 12px var(--font); fill: var(--text); text-anchor: middle; }
 .lc-legend { font: 12px var(--font); fill: var(--muted); }
-/* The validation verdict under the title: status colours, with the word and detail as text. */
-.verdict { display: block; margin-top: 12px; padding: 10px 14px; border-radius: 8px;
-  border: 1px solid var(--line); border-left-width: 6px; color: var(--text);
-  text-decoration: none; font-size: 13px; }
-.verdict strong { margin-right: 8px; letter-spacing: .04em; }
-.verdict-pass { border-left-color: var(--s6); }
-.verdict-warn { border-left-color: var(--s4); }
-.verdict-fail { border-left-color: var(--s8); }
