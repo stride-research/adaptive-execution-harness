@@ -12,7 +12,7 @@ subtracted, their times, and the measure's definition.
 from __future__ import annotations
 
 from collections.abc import Callable
-from statistics import median
+from statistics import fmean, median, quantiles, stdev
 from typing import Any
 
 from aeh.observe.measures.attempt.admission import dispatch_delay_s, ready_wait_s
@@ -160,32 +160,48 @@ def build(run: RunData) -> Section:
     stats: list[list[TableCell]] = []
     for i, (name, fn, _) in enumerate(measures):
         vals = [v for v in values[i] if v is not None]
-        med, top = (median(vals), max(vals)) if vals else (None, None)
+        n = len(vals)
+
+        def stat(label: str, value: float | None, how: str, n: int = n) -> Explained:
+            return Explained(
+                value,
+                How(
+                    how,
+                    f"{label} of {n} values = {show(value, 's')}"
+                    if value is not None
+                    else f"needs more values (has {n})",
+                ),
+            )
+
         stats.append(
             [
                 name,
                 Explained(
-                    len(vals),
+                    n,
                     How(
                         "attempts with a measured value",
-                        f"{len(vals)} of {len(values[i])} attempts",
+                        f"{n} of {len(values[i])} attempts",
                         definition=ex.definition(fn),
                     ),
                 ),
-                Explained(
-                    med,
-                    How(
-                        "median over the measured attempts",
-                        f"median of {len(vals)} values = {show(med, 's')}",
-                    ),
+                stat("min", min(vals) if vals else None, "smallest of the measured attempts"),
+                stat(
+                    "median",
+                    median(vals) if vals else None,
+                    "middle value of the measured attempts",
                 ),
-                Explained(
-                    top,
-                    How(
-                        "largest of the measured attempts",
-                        f"max of {len(vals)} values = {show(top, 's')}",
-                    ),
+                stat("mean", fmean(vals) if vals else None, "sum of the values / their count"),
+                stat(
+                    "std",
+                    stdev(vals) if n >= 2 else None,
+                    "sample standard deviation: spread around the mean (needs 2 values)",
                 ),
+                stat(
+                    "90th percentile",
+                    quantiles(vals, n=10, method="inclusive")[8] if n >= 2 else None,
+                    "value below which 90 % of the measured attempts fall (needs 2 values)",
+                ),
+                stat("max", max(vals) if vals else None, "largest of the measured attempts"),
             ]
         )
     return Section(
@@ -215,8 +231,12 @@ def build(run: RunData) -> Section:
                 "Summary per phase",
                 [
                     Column("Phase"),
-                    Column("Measured", "count"),
+                    Column("Measured", "count", "Attempts with a measured value for this phase."),
+                    Column("Min", "s"),
                     Column("Median", "s"),
+                    Column("Mean", "s"),
+                    Column("Std", "s", "Sample standard deviation: how spread out the values are."),
+                    Column("P90", "s", "90th percentile: 90 % of the attempts took at most this."),
                     Column("Max", "s"),
                 ],
                 stats,
