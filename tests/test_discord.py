@@ -43,22 +43,10 @@ def test_notify_truncates(sent: Sent) -> None:
     assert len(sent.payloads[0]["content"]) == 1900
 
 
-def test_run_started_dumps_every_key_but_comment_keys(sent: Sent) -> None:
-    discord.run_started(
-        job_id="40956_r0", node="fortran", config={"_README": "skip me", "n_docks": 2, "x": None}
-    )
+def test_run_started_shows_only_job_and_node(sent: Sent) -> None:
+    discord.run_started(job_id="40956_r0", node="fortran")
     (embed,) = sent.payloads[0]["embeds"]
-    names = [f["name"] for f in embed["fields"]]
-    assert names == ["Job", "Node", "n_docks", "x"]
-    assert embed["fields"][-1]["value"] == "N/A"
-
-
-def test_run_started_splits_past_25_fields(sent: Sent) -> None:
-    discord.run_started(job_id="1", node="n", config={f"k{i}": i for i in range(40)})
-    embeds = sent.payloads[0]["embeds"]
-    assert [len(e["fields"]) for e in embeds] == [25, 17]
-    assert "title" in embeds[0]
-    assert "title" not in embeds[1]
+    assert [f["name"] for f in embed["fields"]] == ["Job", "Node"]
 
 
 def test_run_finished_shows_funnel_and_wall_time(sent: Sent) -> None:
