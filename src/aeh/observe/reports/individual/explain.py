@@ -15,8 +15,8 @@ from typing import Any
 
 from aeh.observe.events.schema import Event, TaskEvent
 from aeh.observe.measures.status import Measurement, Status
-from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Cell, How, Input, show
+from aeh.observe.reports.common.section import Cell, How, Input, show
+from aeh.observe.reports.individual.data import RunData
 from aeh.observe.state.task import Attempt
 
 # Where the inputs come from, named once.

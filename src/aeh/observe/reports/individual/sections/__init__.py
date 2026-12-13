@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Section
-from aeh.observe.report.sections import (
+from aeh.observe.reports.common.section import Section
+from aeh.observe.reports.individual.data import RunData
+from aeh.observe.reports.individual.sections import (
     attempts,
     concurrency,
     cost,

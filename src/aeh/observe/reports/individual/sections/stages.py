@@ -13,9 +13,7 @@ from aeh.observe.measures.stage.span import stage_busy_s, stage_execution_span_s
 from aeh.observe.measures.stage.task_seconds import stage_task_seconds
 from aeh.observe.measures.stage.throughput import evaluation_counts, throughput_per_s
 from aeh.observe.measures.utils.payloads import GroupBy, payloads
-from aeh.observe.report import explain as ex
-from aeh.observe.report.data import RunData
-from aeh.observe.report.section import (
+from aeh.observe.reports.common.section import (
     Column,
     Explained,
     Gap,
@@ -27,6 +25,8 @@ from aeh.observe.report.section import (
     show,
     value_of,
 )
+from aeh.observe.reports.individual import explain as ex
+from aeh.observe.reports.individual.data import RunData
 
 _COLUMNS = [
     Column("Tasks", "count", ex.definition(evaluation_counts)),

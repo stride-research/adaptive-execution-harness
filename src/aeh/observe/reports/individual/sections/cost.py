@@ -6,9 +6,7 @@ CPU-second costs one CPU-second. CPU and GPU are never added together.
 
 from __future__ import annotations
 
-from aeh.observe.report import explain as ex
-from aeh.observe.report.data import RunData
-from aeh.observe.report.section import (
+from aeh.observe.reports.common.section import (
     Column,
     Explained,
     Figure,
@@ -19,6 +17,8 @@ from aeh.observe.report.section import (
     not_drawn,
     value_of,
 )
+from aeh.observe.reports.individual import explain as ex
+from aeh.observe.reports.individual.data import RunData
 
 # The table's rows as a tree: (field on CostProfile, label, depth, parent field, meaning).
 # Each row's share is of the allocation and of its parent row; children add up to their parent.

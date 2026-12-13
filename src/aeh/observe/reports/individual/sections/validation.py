@@ -27,8 +27,8 @@ from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
 from aeh.observe.events.schema import Outcome, RunEvent, Source, TaskEvent
-from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Column, How, Section, Table, TableCell, Tile
+from aeh.observe.reports.common.section import Column, How, Section, Table, TableCell, Tile
+from aeh.observe.reports.individual.data import RunData
 
 Result = Literal["pass", "warn", "fail"]
 Verdict = Literal["PASS", "WARN", "FAIL"]

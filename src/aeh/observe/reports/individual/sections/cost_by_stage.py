@@ -10,9 +10,17 @@ while running (the measurement spec's ``mean_cpu_units_used``). Every number exp
 from __future__ import annotations
 
 from aeh.observe.events.schema import TaskEvent
-from aeh.observe.report import explain as ex
-from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Column, Explained, Figure, How, Section, Table, TableCell
+from aeh.observe.reports.common.section import (
+    Column,
+    Explained,
+    Figure,
+    How,
+    Section,
+    Table,
+    TableCell,
+)
+from aeh.observe.reports.individual import explain as ex
+from aeh.observe.reports.individual.data import RunData
 
 _CPU = ("cpu_user_s", "cpu_sys_s", "cpu_children_s")
 

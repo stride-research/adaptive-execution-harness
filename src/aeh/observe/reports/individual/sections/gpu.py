@@ -7,9 +7,7 @@ Source: ``payload_finish`` of tasks declared ``resource="gpu"`` (``gpu_held_s``,
 from __future__ import annotations
 
 from aeh.observe.events.schema import TaskEvent
-from aeh.observe.report import explain as ex
-from aeh.observe.report.data import RunData
-from aeh.observe.report.section import (
+from aeh.observe.reports.common.section import (
     Column,
     Explained,
     Figure,
@@ -20,6 +18,8 @@ from aeh.observe.report.section import (
     TableCell,
     not_drawn,
 )
+from aeh.observe.reports.individual import explain as ex
+from aeh.observe.reports.individual.data import RunData
 
 _TITLE = "Held against busy, per GPU task"
 

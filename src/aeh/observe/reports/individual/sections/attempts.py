@@ -25,9 +25,7 @@ from aeh.observe.measures.attempt.result import (
     time_to_terminal_s,
 )
 from aeh.observe.measures.status import Measurement
-from aeh.observe.report import explain as ex
-from aeh.observe.report.data import RunData
-from aeh.observe.report.section import (
+from aeh.observe.reports.common.section import (
     Column,
     Explained,
     Figure,
@@ -39,6 +37,8 @@ from aeh.observe.report.section import (
     show,
     value_of,
 )
+from aeh.observe.reports.individual import explain as ex
+from aeh.observe.reports.individual.data import RunData
 from aeh.observe.state.task import Attempt
 
 # The lifecycle diagram, the same in every report: each event with who records it, and each

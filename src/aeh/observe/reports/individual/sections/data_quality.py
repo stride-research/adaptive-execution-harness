@@ -6,8 +6,8 @@ Slurm capture. A gap is never a zero: this list is where the reader learns what 
 
 from __future__ import annotations
 
-from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Column, Section, Table, TableCell
+from aeh.observe.reports.common.section import Column, Section, Table, TableCell
+from aeh.observe.reports.individual.data import RunData
 
 
 def build(run: RunData, sections: list[Section]) -> Section:

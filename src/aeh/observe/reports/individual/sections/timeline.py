@@ -11,8 +11,8 @@ from __future__ import annotations
 from typing import Any
 
 from aeh.observe.events.schema import TaskEvent
-from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Figure, Gap, Section, not_drawn
+from aeh.observe.reports.common.section import Figure, Gap, Section, not_drawn
+from aeh.observe.reports.individual.data import RunData
 
 
 def build(run: RunData) -> Section:

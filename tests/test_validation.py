@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from aeh.observe.report.build import build_report
-from aeh.observe.report.data import load_run
-from aeh.observe.report.sections.validation import Check, Validation
+from aeh.observe.reports.individual.build import build_report
+from aeh.observe.reports.individual.data import load_run
+from aeh.observe.reports.individual.sections.validation import Check, Validation
 
 RUN = Path(__file__).parent / "fixtures" / "runs" / "44594"
 
@@ -138,7 +138,7 @@ def test_a_gpu_task_without_a_reading_warns(run: Path) -> None:
 
 
 def test_report_json_carries_the_verdict_at_its_top(run: Path) -> None:
-    from aeh.observe.report.build import write_report
+    from aeh.observe.reports.individual.build import write_report
 
     _, data = write_report(run)
     top = json.loads(data.read_text())
@@ -148,8 +148,8 @@ def test_report_json_carries_the_verdict_at_its_top(run: Path) -> None:
 def test_the_discord_message_leads_with_the_verdict(
     run: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from aeh.observe.report import post
-    from aeh.observe.report.build import write_report
+    from aeh.observe.reports.individual import post
+    from aeh.observe.reports.individual.build import write_report
 
     write_report(run)
     text = post.message(run)

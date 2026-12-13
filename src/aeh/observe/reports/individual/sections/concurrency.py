@@ -7,9 +7,9 @@ task-seconds over the allocation window (T25); the step chart shows how that ave
 from __future__ import annotations
 
 from aeh.observe.events.schema import RunEvent, TaskEvent
-from aeh.observe.report import explain as ex
-from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Figure, Gap, How, Section, Tile, not_drawn, value_of
+from aeh.observe.reports.common.section import Figure, Gap, How, Section, Tile, not_drawn, value_of
+from aeh.observe.reports.individual import explain as ex
+from aeh.observe.reports.individual.data import RunData
 
 
 def build(run: RunData) -> Section:

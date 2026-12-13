@@ -1,8 +1,8 @@
 """Post a run's report to Discord: report.html as a file, its message led by the verdict.
 
-Used by ``python -m aeh.observe.report <run_dir> --discord --env-file <.env>`` at the end of every
-cluster job. The webhook comes from the ``.env`` file the job names (the same one the pipeline
-reads); without a webhook nothing is sent, and nothing here ever raises.
+Used by ``python -m aeh.observe.reports.individual <run_dir> --discord --env-file <.env>`` at the
+end of every cluster job. The webhook comes from the ``.env`` file the job names (the same one
+the pipeline reads); without a webhook nothing is sent, and nothing here ever raises.
 
 Example message::
 
@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 
 from aeh.observe.notify import discord
-from aeh.observe.report.build import HTML_FILE, JSON_FILE
+from aeh.observe.reports.individual.build import HTML_FILE, JSON_FILE
 
 
 def load_env_file(path: Path) -> None:

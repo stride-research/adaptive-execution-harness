@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from aeh.observe.report.build import SCHEMA_VERSION, build_report, write_report
-from aeh.observe.report.render import PLOTLY_CDN
-from aeh.observe.report.section import Explained, Section, Table, TableCell
+from aeh.observe.reports.common.render import PLOTLY_CDN
+from aeh.observe.reports.common.section import Explained, Section, Table, TableCell
+from aeh.observe.reports.individual.build import SCHEMA_VERSION, build_report, write_report
 
 RUNS = Path(__file__).parent / "fixtures" / "runs"
 ORDER = [
@@ -166,8 +166,8 @@ def test_offline_embeds_the_chart_library(run: Path) -> None:
 def test_timeline_rows_follow_pipeline_order_whatever_the_task_order(run: Path) -> None:
     import dataclasses
 
-    from aeh.observe.report.data import load_run
-    from aeh.observe.report.sections import timeline
+    from aeh.observe.reports.individual.data import load_run
+    from aeh.observe.reports.individual.sections import timeline
 
     loaded = load_run(run)
     shuffled = dataclasses.replace(loaded, tasks=list(reversed(loaded.tasks)))

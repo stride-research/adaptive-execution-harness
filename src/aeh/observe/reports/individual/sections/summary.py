@@ -8,10 +8,19 @@ from __future__ import annotations
 
 from aeh.observe.events.schema import Outcome, RunEvent
 from aeh.observe.measures.run.wall import run_wall_s
-from aeh.observe.report import explain as ex
-from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Column, Gap, How, Section, Table, Tile, show, value_of
-from aeh.observe.report.sections.validation import Validation
+from aeh.observe.reports.common.section import (
+    Column,
+    Gap,
+    How,
+    Section,
+    Table,
+    Tile,
+    show,
+    value_of,
+)
+from aeh.observe.reports.individual import explain as ex
+from aeh.observe.reports.individual.data import RunData
+from aeh.observe.reports.individual.sections.validation import Validation
 
 
 def build(run: RunData) -> Section:

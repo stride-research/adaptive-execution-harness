@@ -1,17 +1,20 @@
-"""Command line: ``python -m aeh.observe.report <run_dir> [--offline] [--discord --env-file F]``."""
+"""Command line for one run's report.
+
+``python -m aeh.observe.reports.individual <run_dir> [--offline] [--discord --env-file F]``
+"""
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
-from aeh.observe.report.build import write_report
-from aeh.observe.report.post import load_env_file, post
+from aeh.observe.reports.individual.build import write_report
+from aeh.observe.reports.individual.post import load_env_file, post
 
 
 def main() -> None:
     """Write ``report.html`` and ``report.json`` for one run, and optionally post it to Discord."""
-    parser = argparse.ArgumentParser(prog="python -m aeh.observe.report")
+    parser = argparse.ArgumentParser(prog="python -m aeh.observe.reports.individual")
     parser.add_argument("run_dir", type=Path, help="a run's results directory")
     parser.add_argument(
         "--offline", action="store_true", help="embed the chart library (needs aeh[report])"

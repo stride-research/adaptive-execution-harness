@@ -12,8 +12,8 @@ import json
 import re
 from typing import Any
 
-from aeh.observe.report.data import RunData
-from aeh.observe.report.section import Column, Section, Table, TableCell
+from aeh.observe.reports.common.section import Column, Section, Table, TableCell
+from aeh.observe.reports.individual.data import RunData
 
 
 def _field(text: str, key: str) -> str | None:
