@@ -30,7 +30,6 @@ _COLOR_START = 0x5865F2
 _COLOR_DONE = 0x57F287
 _COLOR_FAILED = 0xED4245
 _COLOR_CAMPAIGN = 0x9B59B6  # purple: campaign-level, never used by a run
-_MAX_FIELDS_PER_EMBED = 25  # Discord's hard limit: more is a 400, not a truncation.
 
 
 def notify(text: str) -> None:
@@ -42,35 +41,22 @@ def notify(text: str) -> None:
     _post({"content": text[:1900]})
 
 
-def run_started(*, job_id: str, node: str, config: dict[str, Any]) -> None:
-    """Post the run-start embed(s): run identity plus every config field.
+def run_started(*, job_id: str, node: str) -> None:
+    """Post the run-start embed: the job and the node, nothing else.
 
-    Every key in ``config`` gets a field, not a hand-picked subset, so the embed cannot drift out
-    of sync with the config schema. The exception is a ``_``-prefixed key such as ``_README``,
-    which is a comment, not a parameter. More than 25 fields are split across stacked embeds.
+    The run's parameters are in its ``config.used.json`` and its report, not here.
 
     Args:
         job_id: Slurm job id, or any run identifier.
         node: Hostname the run executes on.
-        config: The run's config.
     """
     fields = [
         {"name": "Job", "value": f"`{job_id}`", "inline": True},
         {"name": "Node", "value": f"`{node}`", "inline": True},
     ]
-    for key, value in config.items():
-        if not key.startswith("_"):
-            fields.append({"name": key, "value": _field_value(value), "inline": True})
-    embeds: list[dict[str, Any]] = []
-    for i in range(0, len(fields), _MAX_FIELDS_PER_EMBED):
-        embed: dict[str, Any] = {
-            "color": _COLOR_START,
-            "fields": fields[i : i + _MAX_FIELDS_PER_EMBED],
-        }
-        if i == 0:
-            embed["title"] = "\U0001f680 Run started"
-        embeds.append(embed)
-    _post({"embeds": embeds})
+    _post(
+        {"embeds": [{"title": "\U0001f680 Run started", "color": _COLOR_START, "fields": fields}]}
+    )
 
 
 def run_finished(
@@ -122,25 +108,6 @@ def run_failed(*, job_id: str, error: str, out_dir: str | Path) -> None:
         ],
     }
     _post({"embeds": [embed]})
-
-
-def _field_value(value: Any) -> str:
-    """Render one config value as an embed field, never raising.
-
-    Args:
-        value: Any config value.
-
-    Returns:
-        The value in backticks, cut to Discord's 1024 limit, or ``N/A`` when it is None, empty or
-        cannot be turned into text.
-    """
-    if value is None:
-        return "N/A"
-    try:
-        text = str(value)
-    except (TypeError, ValueError):
-        return "N/A"
-    return f"`{text}`"[:1024] if text else "N/A"
 
 
 def campaign(title: str, description: str, path: str | Path | None = None) -> None:
