@@ -29,7 +29,14 @@ def main() -> None:
         if args.env_file:
             discord.load_env_file(args.env_file)
         comparison = build_comparison(args.campaign_json, args.results_root)
-        discord.campaign(f"{comparison.campaign} finished", headline(comparison), html)
+        discord.campaign(
+            f"{comparison.campaign} finished",
+            headline(comparison),
+            html,
+            f"Comparison of campaign {comparison.campaign}: which runs counted and why, and the "
+            "observation overhead from paired on/off runs. Open it in a browser; hover any number "
+            "to see how it was computed.",
+        )
 
 
 if __name__ == "__main__":

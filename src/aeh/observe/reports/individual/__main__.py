@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 from aeh.observe.notify import discord
@@ -26,10 +27,20 @@ def main() -> None:
     args = parser.parse_args()
     html, data = write_report(args.run_dir, offline=args.offline)
     print(f"wrote {html}\nwrote {data}")
-    if args.discord:  # the file alone, no message: the page leads with its verdict
+    if args.discord:
         if args.env_file:
             discord.load_env_file(args.env_file)
-        discord.send_file(html)
+        discord.send_file(html, about(data))
+
+
+def about(report_json: Path) -> str:
+    """The sentence posted above the report: which run, and what the page contains."""
+    report = json.loads(report_json.read_text())
+    return (
+        f"Execution report of run {report['run_id']} ({report.get('config') or '?'}): what the job "
+        "was allocated and used, a timeline of every task, timings per stage and per attempt, and "
+        "a validation verdict. Open it in a browser; hover any number to see how it was computed."
+    )
 
 
 if __name__ == "__main__":

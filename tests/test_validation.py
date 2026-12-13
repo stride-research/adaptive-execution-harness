@@ -156,3 +156,11 @@ def test_the_env_file_supplies_the_webhook(tmp_path: Path, monkeypatch: pytest.M
     monkeypatch.delenv("DISCORD_WEBHOOK_URL")
     discord.load_env_file(env)
     assert os.environ["DISCORD_WEBHOOK_URL"] == "https://example.invalid/hook"
+
+
+def test_the_report_is_posted_with_a_sentence_saying_what_it_is(run: Path) -> None:
+    from aeh.observe.reports.individual.__main__ import about
+    from aeh.observe.reports.individual.build import write_report
+
+    _, data = write_report(run)
+    assert about(data).startswith("Execution report of run 44594_r0 (S): what the job was")

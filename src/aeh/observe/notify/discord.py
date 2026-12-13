@@ -110,13 +110,14 @@ def run_failed(*, job_id: str, error: str, out_dir: str | Path) -> None:
     _post({"embeds": [embed]})
 
 
-def campaign(title: str, description: str, path: str | Path | None = None) -> None:
+def campaign(title: str, description: str, path: str | Path | None = None, text: str = "") -> None:
     """Post a campaign-level embed, with a file if given (the comparison page).
 
     Args:
         title: What happened, e.g. ``pilot-overhead finished``.
         description: A few short lines, e.g. how many runs counted and the overhead.
         path: A file to attach, e.g. ``campaigns/<name>/comparison.html``.
+        text: A sentence or two shown above the embed, e.g. what the attached file contains.
     """
     embed = {
         "title": f"\U0001f5c2\ufe0f Campaign {title}",
@@ -124,9 +125,9 @@ def campaign(title: str, description: str, path: str | Path | None = None) -> No
         "color": _COLOR_CAMPAIGN,
     }
     if path is None:
-        _post({"embeds": [embed]})
+        _post({"content": text[:1900], "embeds": [embed]})
     else:
-        send_file(path, embeds=[embed])
+        send_file(path, text, embeds=[embed])
 
 
 def load_env_file(path: str | Path) -> None:
