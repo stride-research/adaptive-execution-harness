@@ -32,7 +32,7 @@ def test_a_payload_that_returns_records_no_exception(tmp_path: Path) -> None:
     assert finish_attrs(tmp_path)["raised"] is None
 
 
-def test_payload_finish_reports_cpu_and_both_memory_peaks(tmp_path: Path) -> None:
+def test_payload_finish_reports_cpu_and_no_memory_peak(tmp_path: Path) -> None:
     async def fn() -> None:
         return None
 
@@ -114,3 +114,20 @@ def test_a_cpu_worker_has_no_gpu_fields(tmp_path: Path) -> None:
 
     asyncio.run(run_payload(fn, (), {}, attempt=ATTEMPT, ctx=ctx(tmp_path)))
     assert not {"gpu_busy_s", "gpu_error"} & set(finish_attrs(tmp_path))
+
+
+def test_each_payload_records_its_position_in_its_process(tmp_path: Path) -> None:
+    # A long-lived worker (Batch backend) runs several payloads: the first pays the imports.
+    async def fn() -> None:
+        return None
+
+    for _ in range(2):
+        asyncio.run(run_payload(fn, (), {}, attempt=ATTEMPT, ctx=ctx(tmp_path)))
+    starts = [
+        json.loads(line)["attrs"]
+        for path in tmp_path.glob("**/*.jsonl")
+        for line in path.read_text().splitlines()
+        if json.loads(line)["event_type"] == "payload_start"
+    ]
+    first, second = (s["process_payload_index"] for s in starts)
+    assert second == first + 1
