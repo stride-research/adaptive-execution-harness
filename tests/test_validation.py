@@ -148,19 +148,19 @@ def test_report_json_carries_the_verdict_at_its_top(run: Path) -> None:
 def test_the_discord_message_leads_with_the_verdict(
     run: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from aeh.observe.notify import discord
     from aeh.observe.reports.individual import post
     from aeh.observe.reports.individual.build import write_report
 
     write_report(run)
     text = post.message(run)
-    assert text.startswith("**PASS** Execution report, run 44594_r0 (configuration S)")
-    assert "Validation: all 15 checks passed" in text
+    assert text == "**PASS** run 44594_r0 (S): all 15 checks passed"
 
     env = tmp_path / ".env"
     env.write_text('# webhook\nexport DISCORD_WEBHOOK_URL="https://example.invalid/hook"\n')
     monkeypatch.setenv("DISCORD_WEBHOOK_URL", "set-so-pytest-restores-it")
     monkeypatch.delenv("DISCORD_WEBHOOK_URL")
-    post.load_env_file(env)
+    discord.load_env_file(env)
     import os
 
     assert os.environ["DISCORD_WEBHOOK_URL"] == "https://example.invalid/hook"

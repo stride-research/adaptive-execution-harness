@@ -125,3 +125,11 @@ def test_it_writes_both_files_next_to_campaign_json(campaign: Path) -> None:
 )
 def test_the_reading_of_the_interval(diffs: list[float], starts: str) -> None:
     assert reading(summary(diffs, off_mean=264.0)).startswith(starts)
+
+
+def test_the_discord_headline(campaign: Path) -> None:
+    from aeh.observe.reports.campaign.__main__ import headline
+
+    lines = headline(build_comparison(campaign)).splitlines()
+    assert lines[0] == "10 of 14 runs counted"
+    assert lines[1].startswith("S, config.json: Observation costs between")

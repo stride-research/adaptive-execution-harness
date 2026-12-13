@@ -8,8 +8,9 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from aeh.observe.notify.discord import load_env_file
 from aeh.observe.reports.individual.build import write_report
-from aeh.observe.reports.individual.post import load_env_file, post
+from aeh.observe.reports.individual.post import post
 
 
 def main() -> None:
