@@ -24,7 +24,7 @@ Every report carries a **validation verdict** (the first Summary tile, section 1
 `verdict` at the top of `report.json`): **PASS**, **WARN** (usable, with caveats) or **FAIL**
 (broken or incomplete records, not usable as evidence). It comes from 15 checks in five gates:
 trace, identity, timing, completeness and allocation (`sections/validation.py`, one `Validation`
-class). `--discord --env-file <.env>` also posts report.html with a message led by the verdict.
+class). `--discord --env-file <.env>` also posts report.html to Discord.
 
 Sections, in order: summary, environment, cost, cost by stage, timeline, concurrency, GPU per task,
 stages, attempts, validation, data quality. Observation overhead needs paired runs with observation

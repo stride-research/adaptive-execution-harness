@@ -8,9 +8,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from aeh.observe.notify.discord import load_env_file
+from aeh.observe.notify import discord
 from aeh.observe.reports.individual.build import write_report
-from aeh.observe.reports.individual.post import post
 
 
 def main() -> None:
@@ -25,12 +24,12 @@ def main() -> None:
     )
     parser.add_argument("--env-file", type=Path, help=".env file holding DISCORD_WEBHOOK_URL")
     args = parser.parse_args()
-    for path in write_report(args.run_dir, offline=args.offline):
-        print(f"wrote {path}")
-    if args.discord:
+    html, data = write_report(args.run_dir, offline=args.offline)
+    print(f"wrote {html}\nwrote {data}")
+    if args.discord:  # the file alone, no message: the page leads with its verdict
         if args.env_file:
-            load_env_file(args.env_file)
-        post(args.run_dir)
+            discord.load_env_file(args.env_file)
+        discord.send_file(html)
 
 
 if __name__ == "__main__":
