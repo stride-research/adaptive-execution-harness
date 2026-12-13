@@ -82,9 +82,13 @@ def payload_to_terminal_s(attempt: Attempt) -> Measurement:
     outcome. It is the version of ``result_return_delay_s`` that exists in every configuration, so
     it can be compared between S, A, H and D. It is not a validation delay: in H and D the
     Coordinator's ``result_available`` may come before the terminal. Events from different hosts
-    give ``invalid``.
+    give ``invalid``. On Dragon's Batch backend a group of tasks submitted together (a fan-out such
+    as prescore's chunks) is reported only when its last task ends, so an early finisher's time
+    here includes waiting for its siblings: a real delay of the backend, not of the payload.
 
-    Example: ``payload_finish`` at 15.0 s and ``terminal`` at 15.2 s give 0.2 s, exact. A terminal
+    Example: ``payload_finish`` at 15.0 s and ``terminal`` at 15.2 s give 0.2 s, exact. Under the
+    Batch backend, a prescore chunk that finished at 2.0 s while its slowest sibling finished at
+    5.0 s gets its terminal at about 5.0 s: 3.0 s here. A terminal
     at exactly 15.0 s gives a real, measured 0.0 s.
 
     Args:
@@ -110,7 +114,9 @@ def time_to_terminal_s(attempt: Attempt) -> Measurement:
 
     Interpretation: how long an attempt took to end, kept visible even when it produced nothing.
     A failed attempt that ran for 8 s still cost 8 s, which is why failures are never dropped from
-    the accounting.
+    the accounting. On Dragon's Batch backend a fan-out's tasks all reach terminal when the last
+    one ends, so for an early finisher this includes waiting for its siblings (see
+    ``payload_to_terminal_s``).
 
     Example: ``submitted`` at 0.0 s and a failed ``terminal`` at 8.0 s give 8.0 s.
 
