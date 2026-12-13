@@ -105,6 +105,28 @@
           tickfont: { family: t.mono, size: 11 } }),
       })];
     },
+    // Paired runs: per row, the off and on values as two dots joined by a line.
+    pairs(d, t) {
+      const labels = d.points.map((p) => p.label);
+      const line = {
+        type: 'scatter', mode: 'lines', hoverinfo: 'skip', showlegend: false,
+        line: { color: t.neutral, width: 2 },
+        x: d.points.flatMap((p) => [p.off, p.on, null]),
+        y: d.points.flatMap((p) => [p.label, p.label, null]),
+      };
+      const dots = (key, name, color) => ({
+        type: 'scatter', mode: 'markers', name, x: d.points.map((p) => p[key]), y: labels,
+        marker: { color, size: 10, line: { color: t.surface, width: 2 } },
+        hovertemplate: `%{y}<br>${name}: %{x:.3f} ${d.unit}<extra></extra>`,
+      });
+      return [[line, dots('off', 'observation off', t.neutral2),
+        dots('on', 'observation on', t.slot(1))], layout(t, {
+        showlegend: true, height: Math.max(180, labels.length * 34 + 90),
+        xaxis: axis(t, { title: { text: `wall time (${d.unit})` } }),
+        yaxis: axis(t, { categoryorder: 'array', categoryarray: labels, autorange: 'reversed',
+          tickfont: { family: t.mono, size: 11 } }),
+      })];
+    },
   };
 
   const config = { displaylogo: false, responsive: true,

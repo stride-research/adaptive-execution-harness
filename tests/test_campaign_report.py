@@ -1,0 +1,114 @@
+"""Tests for the campaign comparison: which runs count, the pairing, and the overhead statistics.
+
+A fake campaign: five on/off pairs whose differences are 2.1, 1.5, 2.8, 1.9, 2.2 s (the worked
+example in sections/overhead.py), plus runs that must be excluded for each reason.
+"""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from aeh.observe.reports.campaign.build import build_comparison, write_comparison
+from aeh.observe.reports.campaign.data import load_campaign
+from aeh.observe.reports.campaign.sections.overhead import pairs, summary
+
+DIFFS = [2.1, 1.5, 2.8, 1.9, 2.2]
+
+
+def make_run(
+    root: Path,
+    job: int,
+    wall: float | None,
+    letter: str = "S",
+    observe: bool = True,
+    verdict: str | None = "PASS",
+) -> Path:
+    run = root / f"{job}_r0"
+    run.mkdir()
+    if wall is not None:
+        (run / "wall_s.txt").write_text(f"{wall:.9f}\n")
+    (run / "manifest.json").write_text(json.dumps({"config": letter}))
+    (run / "config.used.json").write_text(json.dumps({"observe": observe, "n_docks": 1}))
+    if observe and verdict:
+        (run / "report.json").write_text(json.dumps({"verdict": verdict}))
+    return run
+
+
+def row(run: Path, observe: bool, rep: int) -> dict:
+    return {
+        "job": run.name.split("_")[0],
+        "configuration": "S",
+        "params": "config/config.json",
+        "observe": observe,
+        "rep": rep,
+        "results": str(run),
+    }
+
+
+@pytest.fixture
+def campaign(tmp_path: Path) -> Path:
+    rows, job = [], 100
+    for rep, diff in enumerate(DIFFS, start=1):
+        off = 264.0 + rep  # wanders run to run; only the difference matters
+        rows.append(row(make_run(tmp_path, job, off + diff), True, rep))
+        rows.append(row(make_run(tmp_path, job + 1, off, observe=False), False, rep))
+        job += 2
+    rows.append(row(make_run(tmp_path, 200, None), True, 6))  # never finished
+    rows.append(row(make_run(tmp_path, 201, 260.0, letter="A"), True, 7))  # wrong launcher
+    rows.append(row(make_run(tmp_path, 202, 260.0, observe=True), False, 8))  # wrong params
+    rows.append(row(make_run(tmp_path, 203, 260.0, verdict="FAIL"), True, 9))  # broken records
+    spec = {"name": "pilot", "observe": [True, False], "configurations": {"S": "x"}}
+    path = tmp_path / "campaign.json"
+    path.write_text(json.dumps({"spec": spec, "runs": rows}))
+    return path
+
+
+def test_each_exclusion_has_its_reason(campaign: Path) -> None:
+    excluded = {r.job: r.excluded for r in load_campaign(campaign).runs if r.excluded}
+    assert excluded == {
+        "200": "no wall_s.txt: the run did not finish",
+        "201": "manifest says configuration A, campaign says S",
+        "202": "ran with observe True, campaign says False",
+        "203": "validation verdict FAIL",
+    }
+
+
+def test_pairs_match_on_and_off_of_the_same_rep(campaign: Path) -> None:
+    found = pairs(load_campaign(campaign))
+    ((group, group_pairs),) = found.items()
+    assert group == ("S", "config/config.json")
+    assert [(on.rep, on.observe, off.observe) for on, off in group_pairs] == [
+        (r, True, False) for r in range(1, 6)
+    ]
+
+
+def test_the_worked_example() -> None:
+    s = summary(DIFFS, off_mean=264.0)
+    assert s["mean_s"] == pytest.approx(2.10)
+    assert s["std_s"] == pytest.approx(0.4743, abs=1e-4)
+    assert (s["ci_low_s"], s["ci_high_s"]) == (
+        pytest.approx(1.511, abs=1e-3),
+        pytest.approx(2.689, abs=1e-3),
+    )
+    assert s["mean_pct"] == pytest.approx(100 * 2.1 / 264.0)
+
+
+def test_one_pair_has_no_spread_or_interval() -> None:
+    s = summary([2.0], off_mean=100.0)
+    assert (s["std_s"], s["ci_low_s"], s["mean_pct"]) == (None, None, 2.0)
+
+
+def test_a_campaign_without_off_runs_is_not_applicable(campaign: Path) -> None:
+    data = json.loads(campaign.read_text())
+    data["spec"]["observe"] = [True]
+    campaign.write_text(json.dumps(data))
+    overhead = build_comparison(campaign).sections[1]
+    assert overhead.status == "not_applicable"
+
+
+def test_it_writes_both_files_next_to_campaign_json(campaign: Path) -> None:
+    html, data = write_comparison(campaign)
+    assert html.parent == campaign.parent and "Campaign pilot" in html.read_text()
+    top = json.loads(data.read_text())
+    assert (top["schema_version"], [s["id"] for s in top["sections"]]) == (1, ["runs", "overhead"])

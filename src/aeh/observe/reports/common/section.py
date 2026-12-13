@@ -18,7 +18,7 @@ _STRICT = ConfigDict(strict=True)
 
 Cell = str | int | float | None
 SectionStatus = Literal["shown", "placeholder", "not_applicable"]
-FigureKind = Literal["timeline", "step", "bars", "split", "overlay", "lifecycle"]
+FigureKind = Literal["timeline", "step", "bars", "split", "overlay", "lifecycle", "pairs"]
 
 
 @dataclass(frozen=True, config=_STRICT)
