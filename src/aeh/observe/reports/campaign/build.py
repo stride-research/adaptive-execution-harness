@@ -67,3 +67,12 @@ def write_comparison(campaign_json: Path, results_root: Path | None = None) -> t
     )
     data.write_bytes(TypeAdapter(Comparison).dump_json(comparison, indent=2))
     return html, data
+
+
+def headline(comparison: Comparison) -> str:
+    """A few short lines for the campaign's Discord embed: runs counted, then each reading."""
+    sections = {s.id: s for s in comparison.sections}
+    runs = {t.label: t for t in sections["runs"].tiles}
+    lines = [f"{runs['Counted'].value} of {runs['Runs'].value} runs counted"]
+    lines += sections["overhead"].notes
+    return "\n".join(lines)

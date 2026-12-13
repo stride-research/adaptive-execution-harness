@@ -128,7 +128,7 @@ def test_the_reading_of_the_interval(diffs: list[float], starts: str) -> None:
 
 
 def test_the_discord_headline(campaign: Path) -> None:
-    from aeh.observe.reports.campaign.__main__ import headline
+    from aeh.observe.reports.campaign.build import headline
 
     lines = headline(build_comparison(campaign)).splitlines()
     assert lines[0] == "10 of 14 runs counted"

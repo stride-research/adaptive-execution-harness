@@ -10,7 +10,7 @@ import argparse
 from pathlib import Path
 
 from aeh.observe.notify import discord
-from aeh.observe.reports.campaign.build import Comparison, build_comparison, write_comparison
+from aeh.observe.reports.campaign.build import build_comparison, headline, write_comparison
 
 
 def main() -> None:
@@ -30,15 +30,6 @@ def main() -> None:
             discord.load_env_file(args.env_file)
         comparison = build_comparison(args.campaign_json, args.results_root)
         discord.campaign(f"{comparison.campaign} finished", headline(comparison), html)
-
-
-def headline(comparison: Comparison) -> str:
-    """A few short lines for the campaign's Discord embed: runs counted, then each reading."""
-    sections = {s.id: s for s in comparison.sections}
-    runs = {t.label: t for t in sections["runs"].tiles}
-    lines = [f"{runs['Counted'].value} of {runs['Runs'].value} runs counted"]
-    lines += sections["overhead"].notes
-    return "\n".join(lines)
 
 
 if __name__ == "__main__":
