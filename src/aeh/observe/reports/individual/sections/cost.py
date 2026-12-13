@@ -11,10 +11,13 @@ from aeh.observe.reports.common.section import (
     Explained,
     Figure,
     Gap,
+    How,
+    Input,
     Section,
     Table,
     TableCell,
     not_drawn,
+    show,
     value_of,
 )
 from aeh.observe.reports.individual import explain as ex
@@ -156,9 +159,72 @@ def build(run: RunData) -> Section:
             "(for 'used by the job', that is the utilization); share of parent is the row over the "
             "row it sits under. CPU and GPU are kept apart; one allocated second costs one second."
         ),
-        tables=[table],
+        tables=[table, _memory(run, gaps)],
         figures=figures,
         gaps=gaps,
+    )
+
+
+def _memory(run: RunData, gaps: list[Gap]) -> Table:
+    """Allocated memory, the job's peak, and the peak as a share of the allocation."""
+    c = run.cost
+    alloc = value_of(c.memory_allocated_mb, "cost: memory_allocated_mb", gaps)
+    peak = value_of(c.memory_peak_mb, "cost: memory_peak_mb", gaps)
+    share = value_of(c.memory_peak_share, "cost: memory_peak_share", gaps)
+    rows: list[list[TableCell]] = [
+        [
+            "Memory allocated",
+            Explained(
+                alloc,
+                How(
+                    "read from slurm/job.txt (AllocTRES mem)",
+                    f"{show(alloc, 'count')} MB"
+                    if alloc is not None
+                    else (c.memory_allocated_mb.reason or ""),
+                    [Input("AllocTRES mem", alloc, "count", "slurm/job.txt")],
+                    "The --mem the job holds; above it, Slurm kills the job.",
+                ),
+            ),
+            None,
+            c.memory_allocated_mb.status.value,
+        ],
+        [
+            "Peak used by the job",
+            Explained(
+                peak,
+                How(
+                    "read from slurm/cgroup_memory.peak (bytes / 2^20)",
+                    f"{show(peak, 'count')} MB"
+                    if peak is not None
+                    else (c.memory_peak_mb.reason or ""),
+                    [Input("memory.peak", peak, "count", "slurm/cgroup_memory.peak")],
+                    "The most memory every process of the job held at once, page cache and "
+                    "/dev/shm included (what counts against --mem). One number for the whole "
+                    "job, not per task.",
+                ),
+            ),
+            Explained(
+                share,
+                How(
+                    "peak / allocated",
+                    f"{show(peak, 'count')} / {show(alloc, 'count')} MB = {show(share, 'ratio')}"
+                    if share is not None
+                    else (c.memory_peak_share.reason or "not computed"),
+                    definition="How close the job came to its --mem limit.",
+                ),
+            ),
+            c.memory_peak_mb.status.value,
+        ],
+    ]
+    return Table(
+        "Memory",
+        [
+            Column("Figure"),
+            Column("MB", "count", "Megabytes (2^20 bytes)."),
+            Column("Share of allocated", "ratio", "Peak over allocated memory."),
+            Column("Status"),
+        ],
+        rows,
     )
 
 

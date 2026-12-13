@@ -124,4 +124,11 @@ def test_the_command_writes_cost_profile_json(run: Path) -> None:
         "basis": None,
         "scope": "run",
     }
-    assert data["allocation"] == {"cpus": 64, "gpus": 1, "window_s": 252.0, "job_cpu_s": None}
+    assert data["allocation"] == {
+        "cpus": 64,
+        "gpus": 1,
+        "window_s": 252.0,
+        "job_cpu_s": None,
+        "mem_mb": 98304.0,
+        "job_memory_peak_mb": None,
+    }

@@ -18,7 +18,9 @@ def run(tmp_path: Path) -> Path:
 
 def test_the_real_capture(run: Path) -> None:
     # AllocTRES=cpu=64,...,gres/gpu=1; StartTime 22:36:02; end.txt 22:40:14; no cgroup file yet
-    assert read_allocation(run) == Allocation(cpus=64, gpus=1, window_s=252.0, job_cpu_s=None)
+    assert read_allocation(run) == Allocation(
+        cpus=64, gpus=1, window_s=252.0, job_cpu_s=None, mem_mb=98304.0, job_memory_peak_mb=None
+    )
 
 
 def test_the_cgroup_counter_is_the_whole_jobs_cpu(run: Path) -> None:
@@ -49,3 +51,19 @@ def test_a_job_file_without_alloc_tres_is_refused(run: Path) -> None:
     job.write_text(job.read_text().replace("AllocTRES=", "Other="))
     with pytest.raises(ValueError, match="AllocTRES"):
         read_allocation(run)
+
+
+def test_the_job_memory_peak_is_read_in_megabytes(run: Path) -> None:
+    (run / "slurm" / "cgroup_memory.peak").write_text(f"{12 * 2**30}\n")  # 12 GiB in bytes
+    alloc = read_allocation(run)
+    assert (alloc.mem_mb, alloc.job_memory_peak_mb) == (98304.0, 12288.0)
+
+
+def test_the_cost_profile_reports_memory_against_the_allocation() -> None:
+    from aeh.observe.measures.run.cost import cost_profile
+
+    run = Path(__file__).parent / "fixtures" / "runs" / "44594"
+    c = cost_profile(run)
+    assert c.memory_allocated_mb.value == 98304.0
+    assert c.memory_peak_mb.status.value == "not_collected"  # captured only from now on
+    assert c.memory_peak_share.value is None

@@ -134,8 +134,6 @@ def test_a_call_is_named_from_its_data_and_fully_observed(tmp_path: Path) -> Non
         "cpu_user_s",
         "cpu_sys_s",
         "cpu_children_s",
-        "rss_peak_self_mb",
-        "rss_peak_children_mb",
     } <= set(finish)
     assert "cores" in attempt.aeh_lifecycle[T.PAYLOAD_START].attrs
 

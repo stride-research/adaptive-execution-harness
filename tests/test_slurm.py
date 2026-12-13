@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from aeh.observe.run.slurm import CGROUP_FILE, SLURM_DIR, _job_cpu_stat, capture
+from aeh.observe.run.slurm import CGROUP_FILE, MEMORY_FILE, SLURM_DIR, _job_cgroup_file, capture
 
 FIXTURES = Path(__file__).parent / "fixtures" / "slurm" / "gpu_run"
 
@@ -99,13 +99,15 @@ def test_the_job_cgroup_is_found_above_the_step(tmp_path: Path) -> None:
     job = tmp_path / "cg" / "system.slice" / "fortran_slurmstepd.scope" / "job_44551"
     job.mkdir(parents=True)
     (job / "cpu.stat").write_text("usage_usec 3407865\n")
-    assert _job_cpu_stat(own, tmp_path / "cg") == ("usage_usec 3407865\n", None)
+    assert _job_cgroup_file("cpu.stat", own, tmp_path / "cg") == ("usage_usec 3407865\n", None)
+    (job / "memory.peak").write_text("5368709120\n")
+    assert _job_cgroup_file("memory.peak", own, tmp_path / "cg") == ("5368709120\n", None)
 
 
 def test_outside_a_job_cgroup_the_reason_is_returned(tmp_path: Path) -> None:
     own = tmp_path / "self_cgroup"
     own.write_text("0::/user.slice/user-1000.slice/session-3.scope\n")
-    text, why = _job_cpu_stat(own, tmp_path)
+    text, why = _job_cgroup_file("cpu.stat", own, tmp_path)
     assert text is None and "not inside a Slurm job cgroup" in str(why)
 
 
@@ -113,4 +115,6 @@ def test_the_end_capture_records_why_the_cgroup_counter_is_missing(fake_slurm: P
     capture(fake_slurm, "end")  # this machine is not inside a Slurm job cgroup
     out = fake_slurm / SLURM_DIR
     assert (out / "end.txt").exists() and not (out / CGROUP_FILE).exists()
-    assert CGROUP_FILE in (out / "errors.txt").read_text()
+    assert not (out / MEMORY_FILE).exists()
+    errors = (out / "errors.txt").read_text()
+    assert CGROUP_FILE in errors and MEMORY_FILE in errors

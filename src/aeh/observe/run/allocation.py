@@ -17,7 +17,7 @@ from pathlib import Path
 from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
-from aeh.observe.run.slurm import CGROUP_FILE, SLURM_DIR
+from aeh.observe.run.slurm import CGROUP_FILE, MEMORY_FILE, SLURM_DIR
 
 
 @dataclass(frozen=True, config=ConfigDict(strict=True))
@@ -30,12 +30,26 @@ class Allocation:
         window_s: Provisioning window: Slurm's ``StartTime`` to the script's exit (``end.txt``).
         job_cpu_s: CPU used by the whole job, every process included (the cgroup's
             ``usage_usec``), or None if it was not captured.
+        mem_mb: Allocated memory (``AllocTRES`` ``mem``), or None if not stated.
+        job_memory_peak_mb: The most memory the whole job held at once (the cgroup's
+            ``memory.peak``), or None if it was not captured.
     """
 
     cpus: int
     gpus: int
     window_s: float
     job_cpu_s: float | None
+    mem_mb: float | None = None
+    job_memory_peak_mb: float | None = None
+
+
+_MEM_UNITS = {"K": 1 / 1024, "M": 1.0, "G": 1024.0, "T": 1024.0 * 1024}
+
+
+def _mem_mb(text: str | None) -> float | None:
+    """Slurm's memory amount in MB: ``96G`` gives 98304.0, ``4000M`` gives 4000.0."""
+    match = re.fullmatch(r"([\d.]+)([KMGT]?)", text or "")
+    return float(match.group(1)) * _MEM_UNITS[match.group(2) or "M"] if match else None
 
 
 def _field(pattern: str, text: str, where: str) -> str:
@@ -79,9 +93,13 @@ def read_allocation(run_dir: Path) -> Allocation:
     job_cpu_s = None
     if cgroup.exists():
         job_cpu_s = int(_field(r"usage_usec (\d+)", cgroup.read_text(), CGROUP_FILE)) / 1_000_000
+    peak = slurm / MEMORY_FILE
+    peak_mb = int(peak.read_text().strip()) / 2**20 if peak.exists() else None
     return Allocation(
         cpus=int(tres["cpu"]),
         gpus=int(tres.get("gres/gpu", "0")),
         window_s=window_s,
         job_cpu_s=job_cpu_s,
+        mem_mb=_mem_mb(tres.get("mem")),
+        job_memory_peak_mb=peak_mb,
     )

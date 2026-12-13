@@ -56,6 +56,10 @@ class CostProfile:
         gpu_idle_s: Allocated minus busy.
         gpu_utilization: Busy over allocated.
         average_concurrency: Payload seconds over the window: tasks running at once, on average.
+        memory_allocated_mb: Memory Slurm allocated to the job.
+        memory_peak_mb: The most memory the whole job held at once (its cgroup's ``memory.peak``,
+            page cache and ``/dev/shm`` included). One number for the job: no per-task peak.
+        memory_peak_share: Peak over allocated: how close the job came to its ``--mem`` limit.
     """
 
     allocation: Allocation | None
@@ -71,6 +75,9 @@ class CostProfile:
     gpu_idle_s: Measurement
     gpu_utilization: Measurement
     average_concurrency: Measurement
+    memory_allocated_mb: Measurement
+    memory_peak_mb: Measurement
+    memory_peak_share: Measurement
 
 
 def _measured(value: float, unit: str) -> Measurement:
@@ -211,6 +218,22 @@ def cost_profile(run_dir: Path) -> CostProfile:
                 else _measured(per_s, "tasks")
             )
 
+    # Memory: allocated, and the job's peak from its cgroup.
+    if alloc is None:
+        mem_allocated = gap(Status.NOT_COLLECTED, no_alloc, "run")
+        mem_peak = gap(Status.NOT_COLLECTED, no_alloc, "run")
+    else:
+        mem_allocated = (
+            _measured(alloc.mem_mb, "MB")
+            if alloc.mem_mb is not None
+            else gap(Status.NOT_COLLECTED, "AllocTRES has no mem", "run")
+        )
+        mem_peak = (
+            _measured(alloc.job_memory_peak_mb, "MB")
+            if alloc.job_memory_peak_mb is not None
+            else gap(Status.NOT_COLLECTED, "no cgroup_memory.peak in slurm/", "run")
+        )
+
     return CostProfile(
         allocation=alloc,
         event_problems=run.problems,
@@ -225,6 +248,9 @@ def cost_profile(run_dir: Path) -> CostProfile:
         gpu_idle_s=_difference(gpu_allocated, gpu_busy, "s", "GPU idle"),
         gpu_utilization=_ratio(gpu_busy, gpu_allocated, "GPU utilization"),
         average_concurrency=concurrency,
+        memory_allocated_mb=mem_allocated,
+        memory_peak_mb=mem_peak,
+        memory_peak_share=_ratio(mem_peak, mem_allocated, "memory peak share"),
     )
 
 

@@ -11,9 +11,11 @@ Files written:
 * ``start``: ``job.txt`` (``scontrol show job -d``: start time, ``AllocTRES``, GPU index),
   ``node.txt`` (``scontrol show node``: ``ThreadsPerCore``, GPU model), ``partition.txt``
   (``scontrol show partition``: ``TRESBillingWeights`` if any) and ``env.txt`` (``SLURM_*``).
-* ``end``: ``end.txt``, the script's exit time in the node's local time, and ``cgroup_cpu.stat``,
+* ``end``: ``end.txt``, the script's exit time in the node's local time; ``cgroup_cpu.stat``,
   the job cgroup's ``cpu.stat``: CPU used by every process of the job since it started
-  (``usage_usec``), so one read at the end is the whole job's CPU.
+  (``usage_usec``), so one read at the end is the whole job's CPU; and ``cgroup_memory.peak``, the
+  cgroup's ``memory.peak``: the most memory the whole job held at once, in bytes (anonymous memory
+  plus page cache, ``/dev/shm`` included, which is what counts against ``--mem``).
 * ``errors.txt``: anything that could not be captured, one line per file, with the reason.
 
 Facts about this cluster a reader must respect (Slurm 24.11.5, job 44256, 2026-12-10):
@@ -44,6 +46,8 @@ from typing import Literal
 
 SLURM_DIR = "slurm"
 CGROUP_FILE = "cgroup_cpu.stat"
+MEMORY_FILE = "cgroup_memory.peak"
+_CGROUP_FILES = {CGROUP_FILE: "cpu.stat", MEMORY_FILE: "memory.peak"}  # saved as: cgroup name
 _TIMEOUT_S = 30
 
 
@@ -71,15 +75,18 @@ def _scontrol(*args: str) -> tuple[str | None, str | None]:
     return done.stdout, None
 
 
-def _job_cpu_stat(
-    own: Path = Path("/proc/self/cgroup"), root: Path = Path("/sys/fs/cgroup")
+def _job_cgroup_file(
+    name: str = "cpu.stat",
+    own: Path = Path("/proc/self/cgroup"),
+    root: Path = Path("/sys/fs/cgroup"),
 ) -> tuple[str | None, str | None]:
-    """Read the job cgroup's ``cpu.stat``. Never raises.
+    """Read one file of the job's cgroup, e.g. ``cpu.stat`` or ``memory.peak``. Never raises.
 
     This process sits in ``.../job_<id>/step_<n>/user/task_<k>``; the job's own cgroup is the part
     before ``/step_``, and it counts the CPU of every step and process of the job.
 
     Args:
+        name: The cgroup file to read.
         own: This process's cgroup file (a parameter for tests).
         root: Where the cgroup tree is mounted (a parameter for tests).
 
@@ -91,13 +98,13 @@ def _job_cpu_stat(
             own.read_text().split("::", 1)[-1].strip()
         )  # "0::/system.slice/.../job_44551/step_0/..."
     except OSError as err:
-        return None, f"{CGROUP_FILE}: {err}"
+        return None, str(err)
     if "/step_" not in path:
-        return None, f"{CGROUP_FILE}: not inside a Slurm job cgroup ({path})"
+        return None, f"not inside a Slurm job cgroup ({path})"
     try:
-        return (root / path[: path.index("/step_")].lstrip("/") / "cpu.stat").read_text(), None
+        return (root / path[: path.index("/step_")].lstrip("/") / name).read_text(), None
     except OSError as err:
-        return None, f"{CGROUP_FILE}: {err}"
+        return None, str(err)
 
 
 def capture(run_dir: Path, phase: Literal["start", "end"]) -> None:
@@ -113,11 +120,12 @@ def capture(run_dir: Path, phase: Literal["start", "end"]) -> None:
     errors: list[str] = []
     if phase == "end":
         (out / "end.txt").write_text(datetime.now().isoformat(timespec="seconds") + "\n")
-        text, why = _job_cpu_stat()
-        if text is None:
-            errors.append(str(why))
-        else:
-            (out / CGROUP_FILE).write_text(text)
+        for saved, name in _CGROUP_FILES.items():
+            text, why = _job_cgroup_file(name)
+            if text is None:
+                errors.append(f"{saved}: {why}")
+            else:
+                (out / saved).write_text(text)
         _write_errors(out, errors)
         return
 
