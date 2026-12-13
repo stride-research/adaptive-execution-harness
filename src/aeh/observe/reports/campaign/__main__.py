@@ -38,7 +38,8 @@ def main() -> None:
             html,
             f"Comparison of campaign {comparison.campaign}: which runs counted and why, and the "
             "observation overhead from paired on/off runs. Open it in a browser; hover any number "
-            "to see how it was computed.",
+            "to see how it was computed. Its links to each run's report work only if you download "
+            "the whole campaign folder from the cluster, not this file alone.",
         )
 
 

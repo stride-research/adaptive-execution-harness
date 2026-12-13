@@ -266,7 +266,12 @@ def render_html(
         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
         f"<title>{_esc(title)} report</title><style>{_CSS}</style>{_plotly_script(offline)}</head>"
         f'<body><div class="page"><header><div class="heading">'
-        + (f'<a class="back" href="{_esc(back.href)}">{_esc(back.text)}</a>' if back else "")
+        + (
+            f'<a class="back" href="{_esc(back.href)}" title="Works only when the whole campaign '
+            f'folder is downloaded">{_esc(back.text)}</a>'
+            if back
+            else ""
+        )
         + f"<h1>{_esc(title)}</h1><p>{_esc(subtitle)}</p></div>"
         + _logos(logos or [])
         + f'</header><nav aria-label="Report sections">{nav}</nav>{body}'

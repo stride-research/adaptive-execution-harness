@@ -43,6 +43,13 @@ def build(campaign: Campaign) -> Section:
             "when it observed, its validation verdict is not FAIL. Runs with observation off have "
             "no events, so no report and no verdict."
         ),
+        notes=[
+            "Job links open each run's report inside this campaign's folder "
+            "(runs/<job>_r0/report.html). They work only when the whole campaign folder is "
+            "downloaded, not this file alone. The pages only (about 0.5 MB per run), from your "
+            "laptop: rsync -a --include='*/' --include='*.html' --include='*.json' "
+            f"--exclude='*' <cluster>:{campaign.path.parent} ."
+        ],
         tiles=[
             Tile("Runs", len(campaign.runs), "count", f"campaign {campaign.name}"),
             Tile("Counted", counted, "count", f"{len(campaign.runs) - counted} excluded"),
