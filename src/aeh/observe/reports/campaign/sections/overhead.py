@@ -84,7 +84,35 @@ def summary(diffs: list[float], off_mean: float) -> dict[str, float | None]:
         "ci_low_s": mean - half if half is not None else None,
         "ci_high_s": mean + half if half is not None else None,
         "mean_pct": 100 * mean / off_mean,
+        "ci_low_pct": 100 * (mean - half) / off_mean if half is not None else None,
+        "ci_high_pct": 100 * (mean + half) / off_mean if half is not None else None,
     }
+
+
+def reading(s: dict[str, float | None]) -> str:
+    """What the 95 % interval of the overhead, in percent of off, says, in one sentence.
+
+    Args:
+        s: A result of ``summary``.
+
+    Returns:
+        One of four readings: no interval yet; not distinguishable from zero (with an upper
+        bound); a positive overhead between two bounds; or observed runs faster (noise).
+    """
+    low, high = s["ci_low_pct"], s["ci_high_pct"]
+    if low is None or high is None:
+        return "One pair: no interval yet, so this difference cannot be told apart from noise."
+    if low <= 0 <= high:
+        return (
+            f"Not distinguishable from zero with {s['n']:.0f} pairs: observation costs at most "
+            f"{high:.2f} % (95 %). More pairs narrow this bound."
+        )
+    if low > 0:
+        return f"Observation costs between {low:.2f} % and {high:.2f} % of the run (95 %)."
+    return (
+        f"Runs with observation on were faster ({low:.2f} to {high:.2f} %): noise or run order, "
+        "not a negative cost. Check the figure."
+    )
 
 
 def _wall(run: CampaignRun) -> Input:
@@ -185,11 +213,12 @@ def build(campaign: Campaign) -> Section:
             summary="This campaign does not vary observe, so it has no on/off pairs.",
         )
     found = pairs(campaign)
-    summary_rows, tiles, points = [], [], []
+    summary_rows, tiles, points, notes = [], [], [], []
     pair_tables = []
     for group, group_pairs in found.items():
         row, s = _summary_row(group, group_pairs)
         summary_rows.append(row)
+        notes.append(f"{group[0]}, {Path(group[1]).name}: {reading(s)}")
         pair_tables.append(
             Table(
                 f"Pairs: {group[0]}, {Path(group[1]).name}",
@@ -215,10 +244,13 @@ def build(campaign: Campaign) -> Section:
                 if s["ci_low_s"] is not None
                 else "95 % CI needs 2 pairs or more"
             )
+            pct_ci = (
+                f"95 % CI {s['ci_low_pct']:.2f} to {s['ci_high_pct']:.2f} %"
+                if s["ci_low_pct"] is not None
+                else "95 % CI needs 2 pairs or more"
+            )
             tiles = [
-                Tile(
-                    "Overhead", s["mean_pct"], "%", "mean on - off, relative to off", _how(row[8])
-                ),
+                Tile("Overhead", s["mean_pct"], "%", pct_ci, _how(row[8])),
                 Tile("Mean difference", s["mean_s"], "s", ci, _how(row[3])),
                 Tile(
                     "Std of differences", s["std_s"], "s", "sample standard deviation", _how(row[5])
@@ -237,6 +269,7 @@ def build(campaign: Campaign) -> Section:
             "normal: check the figure for an outlier before trusting it."
         ),
         tiles=tiles,
+        notes=notes,
         figures=[
             Figure(
                 "pairs",

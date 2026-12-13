@@ -11,7 +11,7 @@ import pytest
 
 from aeh.observe.reports.campaign.build import build_comparison, write_comparison
 from aeh.observe.reports.campaign.data import load_campaign
-from aeh.observe.reports.campaign.sections.overhead import pairs, summary
+from aeh.observe.reports.campaign.sections.overhead import pairs, reading, summary
 
 DIFFS = [2.1, 1.5, 2.8, 1.9, 2.2]
 
@@ -112,3 +112,16 @@ def test_it_writes_both_files_next_to_campaign_json(campaign: Path) -> None:
     assert html.parent == campaign.parent and "Campaign pilot" in html.read_text()
     top = json.loads(data.read_text())
     assert (top["schema_version"], [s["id"] for s in top["sections"]]) == (1, ["runs", "overhead"])
+
+
+@pytest.mark.parametrize(
+    ("diffs", "starts"),
+    [
+        ([2.0], "One pair"),
+        ([2.1, 1.5, 2.8, 1.9, 2.2], "Observation costs between 0.57 % and 1.02 %"),
+        ([3.0, -2.0, 1.0, -1.5, 0.5], "Not distinguishable from zero with 5 pairs"),
+        ([-3.0, -2.5, -3.2, -2.8], "Runs with observation on were faster"),
+    ],
+)
+def test_the_reading_of_the_interval(diffs: list[float], starts: str) -> None:
+    assert reading(summary(diffs, off_mean=264.0)).startswith(starts)
