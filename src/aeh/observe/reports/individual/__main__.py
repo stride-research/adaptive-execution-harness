@@ -24,8 +24,11 @@ def main() -> None:
         "--discord", action="store_true", help="post report.html to the Discord webhook"
     )
     parser.add_argument("--env-file", type=Path, help=".env file holding DISCORD_WEBHOOK_URL")
+    parser.add_argument(
+        "--logo", type=Path, action="append", default=[], help="image at the top right; repeatable"
+    )
     args = parser.parse_args()
-    html, data = write_report(args.run_dir, offline=args.offline)
+    html, data = write_report(args.run_dir, offline=args.offline, logos=args.logo)
     print(f"wrote {html}\nwrote {data}")
     if args.discord:
         if args.env_file:

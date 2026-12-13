@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
-from aeh.observe.reports.campaign.data import Campaign
-from aeh.observe.reports.common.section import Column, Section, Table, TableCell, Tile
+from aeh.observe.reports.campaign.data import Campaign, CampaignRun
+from aeh.observe.reports.common.section import Column, Link, Section, Table, TableCell, Tile
+
+
+def _job_cell(run: CampaignRun, campaign: Campaign) -> TableCell:
+    """The job id, linking to the run's report when it has one (observing runs)."""
+    report = run.results / "report.html"
+    if not report.is_file():
+        return run.job
+    return Link(run.job, os.path.relpath(report, campaign.path.parent))
 
 
 def build(campaign: Campaign) -> Section:
     """One row per run, in submission order, with the reason a run is excluded."""
     rows: list[list[TableCell]] = [
         [
-            r.job,
+            _job_cell(r, campaign),
             r.configuration,
             Path(r.params).name,
             "on" if r.observe else "off",

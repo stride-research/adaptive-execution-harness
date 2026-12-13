@@ -22,8 +22,11 @@ def main() -> None:
     )
     parser.add_argument("--discord", action="store_true", help="post comparison.html to Discord")
     parser.add_argument("--env-file", type=Path, help=".env file holding DISCORD_WEBHOOK_URL")
+    parser.add_argument(
+        "--logo", type=Path, action="append", default=[], help="image at the top right; repeatable"
+    )
     args = parser.parse_args()
-    html, data = write_comparison(args.campaign_json, args.results_root)
+    html, data = write_comparison(args.campaign_json, args.results_root, args.logo)
     print(f"wrote {html}\nwrote {data}")
     if args.discord:
         if args.env_file:

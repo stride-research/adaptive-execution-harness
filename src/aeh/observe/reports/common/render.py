@@ -8,6 +8,7 @@ colour-vision deficiency, light and dark); slot 0 is a neutral for idle or waiti
 
 from __future__ import annotations
 
+import base64
 import html
 import importlib
 import json
@@ -20,6 +21,7 @@ from aeh.observe.reports.common.section import (
     Explained,
     Figure,
     How,
+    Link,
     Section,
     Table,
     Tile,
@@ -92,6 +94,9 @@ def _table(t: Table, hows: _Hows) -> str:
     for row in t.rows:
         cells = []
         for col, raw in zip(t.columns, row, strict=False):
+            if isinstance(raw, Link):
+                cells.append(f'<td><a href="{_esc(raw.href)}">{_esc(raw.text)}</a></td>')
+                continue
             attrs = hows.add(raw.how) if isinstance(raw, Explained) else ""
             cell: Cell = raw.value if isinstance(raw, Explained) else raw
             if attrs:
@@ -194,6 +199,24 @@ def _section(s: Section, number: int, counter: Iterable[int], hows: _Hows) -> st
     return "".join(parts)
 
 
+_IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".svg": "image/svg+xml",
+}
+
+
+def _logos(paths: list[Path]) -> str:
+    """The logos as one strip, each image embedded as a data URI (PNG, JPEG or SVG)."""
+    imgs = "".join(
+        f'<img src="data:{_IMAGE_TYPES[p.suffix.lower()]};base64,'
+        f'{base64.b64encode(p.read_bytes()).decode()}" alt="{_esc(p.stem)}">'
+        for p in paths
+    )
+    return f'<div class="logos">{imgs}</div>' if imgs else ""
+
+
 def _plotly_script(offline: bool) -> str:
     if not offline:
         return f'<script src="{PLOTLY_CDN}"></script>'
@@ -208,6 +231,8 @@ def render_html(
     offline: bool,
     report_format: int = 0,
     footer: str = "",
+    logos: list[Path] | None = None,
+    back: Link | None = None,
 ) -> str:
     """The report page.
 
@@ -218,6 +243,8 @@ def render_html(
         offline: Embed the chart library instead of loading it from the CDN.
         report_format: The report's schema version, shown in the footer.
         footer: Where the page comes from, shown in the footer before the format.
+        logos: Image files shown at the top right, embedded in the page so it stays one file.
+        back: A link shown above the heading, e.g. from a run's report to its campaign.
 
     Returns:
         A complete HTML document.
@@ -238,9 +265,11 @@ def render_html(
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
         f"<title>{_esc(title)} report</title><style>{_CSS}</style>{_plotly_script(offline)}</head>"
-        f'<body><div class="page"><header><h1>{_esc(title)}</h1>'
-        f"<p>{_esc(subtitle)}</p>"
-        f'</header><nav aria-label="Report sections">{nav}</nav>{body}'
+        f'<body><div class="page"><header><div class="heading">'
+        + (f'<a class="back" href="{_esc(back.href)}">{_esc(back.text)}</a>' if back else "")
+        + f"<h1>{_esc(title)}</h1><p>{_esc(subtitle)}</p></div>"
+        + _logos(logos or [])
+        + f'</header><nav aria-label="Report sections">{nav}</nav>{body}'
         f"<footer>{_esc(footer)} Report format {report_format}."
         "</footer>"
         f"</div><script>{_JS}</script></body></html>"

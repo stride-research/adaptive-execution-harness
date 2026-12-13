@@ -66,7 +66,20 @@ class Explained:
     how: How
 
 
-TableCell = Cell | Explained
+@dataclass(frozen=True, config=_STRICT)
+class Link:
+    """A table cell that links to another page, e.g. a run's report from a campaign's table.
+
+    Attributes:
+        text: What the cell shows, e.g. ``45430``.
+        href: Where it points, relative to the page, e.g. ``runs/45430_r0/report.html``.
+    """
+
+    text: str
+    href: str
+
+
+TableCell = Cell | Explained | Link
 
 
 @dataclass(frozen=True, config=_STRICT)

@@ -28,7 +28,15 @@ body { margin: 0; background: var(--surface); color: var(--text); font: 14px/1.5
 .page { max-width: 1120px; margin: 0 auto; padding-block: 32px 64px;
   padding-left: max(16px, env(safe-area-inset-left, 0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 header h1 { font-size: 24px; margin: 0 0 4px; text-wrap: balance; }
+header .back { display: inline-block; margin-bottom: 6px; font-size: 13px; color: var(--muted); }
+/* Logos sit on a light chip, so grey or dark logos stay readable in the dark theme. */
+.logos { display: flex; gap: 14px; align-items: center; flex-shrink: 0; padding: 6px 10px;
+  background: #fff; border-radius: 8px; }
+.logos img { height: 26px; width: auto; display: block; }
+@media (max-width: 640px) { header { flex-direction: column; } }
+td a { color: inherit; text-underline-offset: 2px; }
 header p { margin: 0; color: var(--muted); }
 /* Sticky section index: stays at the top while scrolling; the section in view is highlighted. */
 nav { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface);

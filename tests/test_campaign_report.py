@@ -133,3 +133,32 @@ def test_the_discord_headline(campaign: Path) -> None:
     lines = headline(build_comparison(campaign)).splitlines()
     assert lines[0] == "10 of 14 runs counted"
     assert lines[1].startswith("S, config.json: Observation costs between")
+
+
+def test_runs_with_a_report_link_to_it(campaign: Path) -> None:
+    from aeh.observe.reports.common.section import Link
+
+    (campaign.parent / "100_r0" / "report.html").write_text("<html></html>")
+    rows = build_comparison(campaign).sections[0].tables[0].rows
+    jobs = {r[0].text if isinstance(r[0], Link) else r[0]: r[0] for r in rows}
+    assert jobs["100"] == Link("100", "100_r0/report.html")  # relative to comparison.html
+    assert jobs["101"] == "101"  # observation off: no report, no link
+
+
+def test_logos_are_embedded_and_a_campaign_run_links_back(tmp_path: Path) -> None:
+    from aeh.observe.reports.individual.build import campaign_link
+
+    logo = tmp_path / "org.png"
+    logo.write_bytes(b"\x89PNG fake")
+    campaign = tmp_path / "pilot-abc123"
+    run = campaign / "runs" / "45430_r0"
+    run.mkdir(parents=True)
+    assert campaign_link(run) is None  # no campaign.json yet: a run submitted by hand
+    (campaign / "campaign.json").write_text("{}")
+    link = campaign_link(run)
+    assert link is not None and link.href == "../../comparison.html"
+
+    from aeh.observe.reports.common.render import render_html
+
+    page = render_html("T", "S", [], False, 1, "", [logo], link)
+    assert 'src="data:image/png;base64,' in page and 'href="../../comparison.html"' in page
