@@ -25,7 +25,6 @@ ORDER = [
     "gpu",
     "stages",
     "attempts",
-    "overhead",
     "validation",
     "data_quality",
 ]
@@ -63,9 +62,10 @@ def test_every_report_has_the_same_sections_in_the_same_order(run: Path) -> None
     )
 
 
-def test_overhead_is_a_placeholder_and_validation_is_built(run: Path) -> None:
+def test_overhead_is_not_a_per_run_section(run: Path) -> None:
+    # Overhead needs paired on/off runs, so it lives in the campaign comparison, not here.
     sections = build_report(run).sections
-    assert section(sections, "overhead").status == "placeholder"
+    assert all(s.id != "overhead" for s in sections)
     assert section(sections, "validation").status == "shown"
 
 

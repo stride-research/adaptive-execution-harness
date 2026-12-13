@@ -17,7 +17,6 @@ from aeh.observe.report.sections import (
     cost_by_stage,
     environment,
     gpu,
-    placeholders,
     stages,
     summary,
     timeline,
@@ -34,6 +33,5 @@ SECTIONS: list[Callable[[RunData], Section]] = [
     gpu.build,
     stages.build,
     attempts.build,
-    placeholders.overhead,
     validation.build,
 ]

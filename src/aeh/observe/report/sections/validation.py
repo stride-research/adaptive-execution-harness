@@ -12,7 +12,7 @@ Usage::
     v = Validation(run)
     v.verdict    # "PASS"
     v.summary    # "all 15 checks passed"
-    v.section()  # section 11 of the report
+    v.section()  # section 10 of the report
 
 Example: a job killed mid-fold leaves payload starts without finishes, so "every payload start has
 a finish" fails and the verdict is FAIL; a run from before the cgroup capture only warns, because
@@ -119,7 +119,7 @@ class Validation:
         )
 
     def section(self) -> Section:
-        """Section 11: the verdict as a tile, and one row per check."""
+        """Section 10: the verdict as a tile, and one row per check."""
         rows: list[list[TableCell]] = [
             [c.gate, c.name, c.result.upper(), c.detail] for c in self.checks
         ]
@@ -298,5 +298,5 @@ class Validation:
 
 
 def build(run: RunData) -> Section:
-    """Section 11, for the report's ``SECTIONS`` list."""
+    """Section 10, for the report's ``SECTIONS`` list."""
     return Validation(run).section()
