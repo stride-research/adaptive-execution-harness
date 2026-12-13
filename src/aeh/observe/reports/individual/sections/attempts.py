@@ -15,6 +15,7 @@ from collections.abc import Callable
 from statistics import fmean, median, quantiles, stdev
 from typing import Any
 
+from aeh.observe.events.schema import TaskEvent
 from aeh.observe.measures.attempt.admission import dispatch_delay_s, ready_wait_s
 from aeh.observe.measures.attempt.backend import launch_delay_s, pre_start_delay_s
 from aeh.observe.measures.attempt.payload import payload_wall_s
@@ -156,8 +157,10 @@ def build(run: RunData) -> Section:
                 cells.append(Explained(v, ex.phase(name, attempt, m, fn)))
             subs.append(task.sub_stage)
             outcome = attempt.outcome.value if attempt.outcome else "unfinished"
-            rows.append([label, task.stage, outcome, *cells])
-    columns = [Column("Attempt"), Column("Stage"), Column("Outcome")]
+            start = attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_START)
+            index = start.attrs.get("process_payload_index") if start is not None else None
+            rows.append([label, task.stage, outcome, _worker_cell(index), *cells])
+    columns = [Column("Attempt"), Column("Stage"), Column("Outcome"), _WORKER_COLUMN]
     columns += [Column(name, "s", ex.definition(fn)) for name, fn, _ in measures]
     stats = [
         [name, *_stats(vals, fn)] for (name, fn, _), vals in zip(measures, values, strict=True)
@@ -206,6 +209,23 @@ def build(run: RunData) -> Section:
         ],
         gaps=_dedupe(gaps),  # one line per phase and reason, with how many attempts
     )
+
+
+_WORKER_COLUMN = Column(
+    "Worker",
+    definition=(
+        "Cold: the first payload its worker process ran, so it paid the module imports. Warm "
+        "(n): the n-th payload of a reused worker (Dragon's Batch backend), which did not, so the "
+        "same work shows less CPU. n/a: the run predates this record."
+    ),
+)
+
+
+def _worker_cell(index: object) -> TableCell:
+    """``cold`` for a process's first payload, ``warm (n)`` for its n-th, None if unknown."""
+    if not isinstance(index, int):
+        return None
+    return "cold" if index == 1 else f"warm ({index})"
 
 
 def _dedupe(gaps: list[Gap]) -> list[Gap]:

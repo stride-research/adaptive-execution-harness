@@ -32,6 +32,7 @@ def build(run: RunData) -> Section:
     task_s: dict[str, float] = {}
     tasks: dict[str, int] = {}
     payloads: dict[str, int] = {}
+    cold: dict[str, int] = {}  # payloads that were the first in their process (paid the imports)
     for task in run.tasks:
         stage = task.stage or "unknown"
         tasks[stage] = tasks.get(stage, 0) + 1
@@ -41,6 +42,8 @@ def build(run: RunData) -> Section:
             if finish is None:
                 continue
             payloads[stage] = payloads.get(stage, 0) + 1
+            if start is not None and start.attrs.get("process_payload_index") == 1:
+                cold[stage] = cold.get(stage, 0) + 1
             a = finish.attrs
             cpu[stage] = cpu.get(stage, 0.0) + sum(
                 float(v) for k in _CPU if isinstance(v := a.get(k), int | float)
@@ -70,8 +73,13 @@ def build(run: RunData) -> Section:
                     round(used, 3),
                     How(
                         "sum over the stage's payloads of (user + system + children's CPU)",
-                        f"sum over {n} payloads = {used:,.1f} s",
+                        f"sum over {n} payloads ({cold.get(stage, 0)} cold, "
+                        f"{n - cold.get(stage, 0)} warm) = {used:,.1f} s",
                         [ex.inp("payloads", n, "count", ex.SRC_PAYLOAD_CPU)],
+                        "Cold: the first payload in its worker process, which paid the module "
+                        "imports. Warm: a later one in a reused worker (Dragon's Batch backend), "
+                        "which did not, so the same work shows less CPU. Older runs without the "
+                        "worker payload index count every payload as warm.",
                     ),
                 ),
                 Explained(

@@ -119,7 +119,8 @@ def test_gpu_per_task_lists_the_four_folds(run: Path) -> None:
 def test_s_has_every_phase_column_with_coordinator_phases_not_applicable(run: Path) -> None:
     attempts = section(build_report(run).sections, "attempts")
     names = [c.name for c in table(attempts, "Every attempt").columns]
-    assert names[3:] == [  # in the order the events happen, then the two totals
+    assert names[3] == "Worker"  # cold or warm (n); n/a in this run, which predates the record
+    assert names[4:] == [  # in the order the events happen, then the two totals
         "Ready wait",
         "Dispatch delay",
         "Pre-start delay",
@@ -285,3 +286,9 @@ def test_phase_statistics_by_sub_stage(run: Path) -> None:
     assert ("fold_oligomer", "Payload") in rows and ("prescore", "Payload") in rows
     assert ("fold_oligomer", "Ready wait") not in rows  # S records no admission: no empty rows
     assert val(rows[("prescore", "Payload")][2]) == 8  # eight prescore attempts measured
+
+
+def test_a_worker_is_cold_for_its_first_payload_and_warm_after() -> None:
+    from aeh.observe.reports.individual.sections.attempts import _worker_cell
+
+    assert [_worker_cell(i) for i in (1, 2, 5, None)] == ["cold", "warm (2)", "warm (5)", None]
