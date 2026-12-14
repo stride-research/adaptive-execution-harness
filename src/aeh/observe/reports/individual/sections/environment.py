@@ -79,15 +79,33 @@ def build(run: RunData) -> Section:
         versions,
         packages,
     ]
-    params: list[list[TableCell]] = (
-        [[k, _text(v)] for k, v in run.config_used.items() if not k.startswith("_")]
-        if run.config_used is not None
-        else [["(not available)", "config.used.json is not in the run folder"]]
-    )
+    used = run.config_used
+    if used is None:
+        params: list[list[TableCell]] = [
+            ["(not available)", "", "config.used.json is not in the run folder"]
+        ]
+    elif "science" in used:  # sectioned, since 2026-12-13
+        params = [
+            [section, k, _text(v)]
+            for section in ("science", "run", "deployment")
+            for k, v in used.get(section, {}).items()
+            if not k.startswith("_")
+        ]
+    else:  # an older flat file: the sections were not recorded
+        params = [["(not split)", k, _text(v)] for k, v in used.items() if not k.startswith("_")]
     tables.append(  # always present, so every report has the same tables
         Table(
             "Pipeline configuration (config.used.json)",
-            [Column("Parameter"), Column("Value")],
+            [
+                Column(
+                    "Section",
+                    definition="science: changes what the pipeline computes (the science check "
+                    "hashes exactly these). run: how it executes; must not change the results. "
+                    "deployment: where the tools are installed and where the run writes.",
+                ),
+                Column("Parameter"),
+                Column("Value"),
+            ],
             params,
         )
     )

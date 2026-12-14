@@ -107,7 +107,8 @@ def load_run(row: dict[str, Any], results_root: Path | None = None) -> CampaignR
     wall_s = float(wall_file.read_text().strip()) if wall_file.is_file() else None
     manifest = _json(results / "manifest.json") or {}
     used = _json(results / "config.used.json")
-    config_observe = bool(used.get("observe", True)) if used is not None else None
+    # Since 2026-12-13 config.used.json has science, run and deployment sections; observe is in run.
+    config_observe = bool(used.get("run", used).get("observe", True)) if used is not None else None
     report = _json(results / "report.json") or {}
     letter, verdict = manifest.get("config"), report.get("verdict")
     return CampaignRun(

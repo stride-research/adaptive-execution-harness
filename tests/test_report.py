@@ -186,7 +186,10 @@ def test_environment_shows_the_manifest_and_every_pipeline_parameter(run: Path) 
         "201629eeae716120ceba737ba5c33f326c19fee2440f8931d16490bb00dbd194"
     )
     assert manifest["Requested: partition"] == "stride-priority"
-    params = tables["Pipeline configuration (config.used.json)"]
+    # This run's config.used.json predates the sections: every row is "(not split)".
+    rows = next(t for t in env.tables if t.title.startswith("Pipeline configuration")).rows
+    assert {r[0] for r in rows} == {"(not split)"}
+    params = {r[1]: r[2] for r in rows}
     assert params["fold_seed"] == "20260831" and params["mpnn_force_cpu"] == "true"
     assert "_README" not in params  # comment keys are left out
 
@@ -292,3 +295,24 @@ def test_a_worker_is_cold_for_its_first_payload_and_warm_after() -> None:
     from aeh.observe.reports.individual.sections.attempts import _worker_cell
 
     assert [_worker_cell(i) for i in (1, 2, 5, None)] == ["cold", "warm (2)", "warm (5)", None]
+
+
+def test_a_sectioned_config_shows_its_sections(run: Path) -> None:
+    (run / "config.used.json").write_text(
+        json.dumps(
+            {
+                "science": {"n_docks": 2, "fold_seed": 7},
+                "run": {"observe": True, "batch_workers": 8},
+                "deployment": {"out_dir": "/x"},
+            }
+        )
+    )
+    env = section(build_report(run).sections, "environment")
+    rows = table(env, "Pipeline configuration (config.used.json)").rows
+    assert [(r[0], r[1]) for r in rows] == [
+        ("science", "n_docks"),
+        ("science", "fold_seed"),
+        ("run", "observe"),
+        ("run", "batch_workers"),
+        ("deployment", "out_dir"),
+    ]

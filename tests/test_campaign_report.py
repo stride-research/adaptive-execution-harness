@@ -162,3 +162,11 @@ def test_logos_are_embedded_and_a_campaign_run_links_back(tmp_path: Path) -> Non
 
     page = render_html("T", "S", [], False, 1, "", [logo], link)
     assert 'src="data:image/png;base64,' in page and 'href="../../comparison.html"' in page
+
+
+def test_observe_is_read_from_the_run_section(tmp_path: Path) -> None:
+    from aeh.observe.reports.campaign.data import load_run
+
+    run = make_run(tmp_path, 300, 260.0, observe=False)
+    (run / "config.used.json").write_text(json.dumps({"science": {}, "run": {"observe": False}}))
+    assert load_run(row(run, False, 1)).config_observe is False

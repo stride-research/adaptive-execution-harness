@@ -193,7 +193,10 @@ class Validation:
                 "identity",
                 "config.used.json present",
                 [] if config is not None else ["missing: the run's parameters are unknown"],
-                f"{len(config or {})} parameters",
+                f"{len(config.get('science', {}))} science, {len(config.get('run', {}))} run "
+                "parameters"
+                if config and "science" in config
+                else f"{len(config or {})} parameters",
                 severity="warn",
             ),
         ]
