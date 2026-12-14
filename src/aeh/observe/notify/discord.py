@@ -32,13 +32,41 @@ _COLOR_FAILED = 0xED4245
 _COLOR_CAMPAIGN = 0x9B59B6  # purple: campaign-level, never used by a run
 
 
+def progress_tag(finished: bool = False) -> str:
+    """``[<campaign> · run i/N · p %] `` for a run submitted by a campaign, else empty.
+
+    A campaign puts ``AEH_CAMPAIGN`` (its name) and ``AEH_RUN_OF`` (``i/N``, this run's position)
+    in the run's environment. The percentage is the campaign's runs finished: ``(i - 1) / N``
+    while this run is going, ``i / N`` once it has ended (``finished``). Exact when runs go one
+    at a time; approximate when several run at once.
+
+    Example: run 3 of 10 shows ``[pilot-a1b2c3 · run 3/10 · 20 %]`` at its stages and
+    ``[pilot-a1b2c3 · run 3/10 · 30 %]`` when it finishes.
+
+    Args:
+        finished: True for a message sent when the run has ended.
+
+    Returns:
+        The tag and a space, or "" outside a campaign.
+    """
+    name, position = os.environ.get("AEH_CAMPAIGN"), os.environ.get("AEH_RUN_OF")
+    if not name or not position:
+        return ""
+    try:
+        i, n = (int(x) for x in position.split("/"))
+    except ValueError:
+        return f"[{name}] "
+    done = i if finished else i - 1
+    return f"[{name} \u00b7 run {i}/{n} \u00b7 {100 * done / n:.0f} %] "
+
+
 def notify(text: str) -> None:
     """Post one plain-text message, if a webhook is configured.
 
     Args:
         text: Message body, cut to Discord's limit of about 2000 characters.
     """
-    _post({"content": text[:1900]})
+    _post({"content": (progress_tag() + text)[:1900]})
 
 
 def run_started(*, job_id: str, node: str) -> None:
@@ -55,7 +83,15 @@ def run_started(*, job_id: str, node: str) -> None:
         {"name": "Node", "value": f"`{node}`", "inline": True},
     ]
     _post(
-        {"embeds": [{"title": "\U0001f680 Run started", "color": _COLOR_START, "fields": fields}]}
+        {
+            "embeds": [
+                {
+                    "title": progress_tag() + "\U0001f680 Run started",
+                    "color": _COLOR_START,
+                    "fields": fields,
+                }
+            ]
+        }
     )
 
 
@@ -74,7 +110,7 @@ def run_finished(
     """
     mins, secs = divmod(int(wall_s), 60)
     embed = {
-        "title": "✅ Run finished",
+        "title": progress_tag(finished=True) + "✅ Run finished",
         "description": " → ".join(f"{v} {k}" for k, v in funnel.items()),
         "color": _COLOR_DONE,
         "fields": [
@@ -99,7 +135,7 @@ def run_failed(*, job_id: str, error: str, out_dir: str | Path) -> None:
         out_dir: Where the partial results and logs live.
     """
     embed = {
-        "title": "❌ Run failed",
+        "title": progress_tag(finished=True) + "❌ Run failed",
         "color": _COLOR_FAILED,
         "fields": [
             {"name": "Job", "value": f"`{job_id}`", "inline": True},
@@ -127,7 +163,7 @@ def campaign(title: str, description: str, path: str | Path | None = None, text:
     if path is None:
         _post({"content": text[:1900], "embeds": [embed]})
     else:
-        send_file(path, text, embeds=[embed])
+        send_file(path, text, embeds=[embed], tagged=False)
 
 
 def load_env_file(path: str | Path) -> None:
@@ -151,7 +187,12 @@ def load_env_file(path: str | Path) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip("'\""))
 
 
-def send_file(path: str | Path, text: str = "", embeds: list[dict[str, Any]] | None = None) -> None:
+def send_file(
+    path: str | Path,
+    text: str = "",
+    embeds: list[dict[str, Any]] | None = None,
+    tagged: bool = True,
+) -> None:
     """Post one file with a short message, if a webhook is configured.
 
     Discord's attachment limit is 10 MB on a server without boosts; the run report is about 44 KB
@@ -162,6 +203,8 @@ def send_file(path: str | Path, text: str = "", embeds: list[dict[str, Any]] | N
         path: The file to attach, e.g. ``<run_dir>/report.html``.
         text: Message shown with it, cut to Discord's limit.
         embeds: Embeds shown with it (``campaign`` uses one).
+        tagged: Lead the text with the run's ``progress_tag`` (finished: the file is the run's
+            report, posted at its end). ``campaign`` passes False: it is not one run's.
     """
     webhook = os.environ.get("DISCORD_WEBHOOK_URL")
     if not webhook:
@@ -171,7 +214,8 @@ def send_file(path: str | Path, text: str = "", embeds: list[dict[str, Any]] | N
     except OSError as exc:
         print(f"[discord] cannot read {path}, nothing sent: {exc}", flush=True)
         return
-    payload: dict[str, Any] = {"content": text[:1900]}
+    message = (progress_tag(finished=True) + text) if tagged else text
+    payload: dict[str, Any] = {"content": message[:1900]}
     if embeds:
         payload["embeds"] = embeds
     boundary = uuid.uuid4().hex

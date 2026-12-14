@@ -118,3 +118,21 @@ def test_send_file_with_a_missing_file_reports_and_does_not_raise(
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: pytest.fail("posted"))
     discord.send_file(tmp_path / "missing.html", "x")
     assert "cannot read" in capsys.readouterr().out
+
+
+def test_a_campaign_run_tags_its_messages_with_its_progress(
+    sent: Sent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AEH_CAMPAIGN", "pilot-a1b2c3")
+    monkeypatch.setenv("AEH_RUN_OF", "3/10")
+    discord.notify("▶️ rosetta — starting")
+    discord.run_finished(job_id="1", wall_s=1.0, funnel={}, out_dir="/x")
+    assert sent.payloads[0]["content"] == "[pilot-a1b2c3 · run 3/10 · 20 %] ▶️ rosetta — starting"
+    assert sent.payloads[1]["embeds"][0]["title"].startswith("[pilot-a1b2c3 · run 3/10 · 30 %] ")
+
+
+def test_outside_a_campaign_there_is_no_tag(sent: Sent, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AEH_CAMPAIGN", raising=False)
+    monkeypatch.delenv("AEH_RUN_OF", raising=False)
+    discord.notify("hello")
+    assert sent.payloads[0]["content"] == "hello"
