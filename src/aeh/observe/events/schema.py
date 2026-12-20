@@ -76,6 +76,7 @@ class ObservationEvent(StrEnum):
 
     STAGE_EVENT = "stage_event"  # HD DR  stage boundary or stage-defined event (details in attrs)
     RESOURCE_SAMPLE = "resource_sample"  # AF     periodic node or GPU utilization reading
+    MEMORY_SAMPLE = "memory_sample"  # DR     the job cgroup's memory, every memory_poll_s
     SOURCE_EVENT = "source_event"  # AF     a source's event with no mapping yet, kept raw
 
 

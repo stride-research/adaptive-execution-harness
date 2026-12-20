@@ -3,7 +3,8 @@
 Each Dragon task runs in a fresh OS process that inherits neither the parent's ``sys.path`` nor
 its log handlers, so ``run_payload`` first restores both. It then writes ``payload_start`` and
 ``payload_finish`` to this process's own event file, with what the payload was given (cores,
-GPUs) and what it used (CPU time, peak memory, and GPU busy-seconds for GPU workers). A payload
+GPUs) and what it used (CPU time, the memory of its process tree, and GPU busy-seconds for GPU
+workers). A payload
 that raises is re-raised with ``STAGE_ERROR_MARKER`` in its message, so the parent can tell it
 from a worker that died.
 """
@@ -28,6 +29,7 @@ from aeh.observe.events.emitter import Emitter
 from aeh.observe.events.schema import AttrValue, Source, TaskEvent
 from aeh.observe.events.sink import JsonlSink
 from aeh.observe.sources.gpu import gpu_busy
+from aeh.observe.sources.memory import POLL_S, payload_memory
 from aeh.observe.timing.clock import stamp
 
 LOG_FORMAT = "%(asctime)s %(levelname)s [%(processName)s] %(name)s: %(message)s"
@@ -57,6 +59,7 @@ class WorkerContext:
         sys_paths: Paths the science code needs on ``sys.path``.
         log_path: The run's shared log file, if any.
         observe: False runs payloads with no events and no usage reads (the overhead pilot).
+        memory_poll_s: Seconds between two samples of a payload's memory.
     """
 
     run_id: str
@@ -64,6 +67,7 @@ class WorkerContext:
     sys_paths: tuple[str, ...]
     log_path: str | None
     observe: bool = True
+    memory_poll_s: float = POLL_S
 
 
 def attach_log_file(log_path: str | Path, level: int = logging.INFO) -> None:
@@ -213,9 +217,10 @@ async def run_payload(
     _emit(emitter, TaskEvent.PAYLOAD_START, attempt, _given())
     user0, sys0, kids0 = _usage()
     gpu: dict[str, AttrValue] = {}
+    mem: dict[str, AttrValue] = {}
     raised: str | None = None
     try:
-        with gpu_busy(gpu) if uses_gpu else nullcontext():
+        with payload_memory(mem, ctx.memory_poll_s), gpu_busy(gpu) if uses_gpu else nullcontext():
             return await fn(*args, **kwargs)
     except Exception as exc:
         # The payload itself raised: mark it, so the parent can tell it from a worker that died.
@@ -238,6 +243,7 @@ async def run_payload(
                 "cpu_sys_s": round(sys1 - sys0, 3),
                 "cpu_children_s": round(kids1 - kids0, 3),
                 **gpu,
+                **mem,
                 "raised": raised,
             },
         )

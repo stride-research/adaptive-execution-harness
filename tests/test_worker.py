@@ -32,15 +32,17 @@ def test_a_payload_that_returns_records_no_exception(tmp_path: Path) -> None:
     assert finish_attrs(tmp_path)["raised"] is None
 
 
-def test_payload_finish_reports_cpu_and_no_memory_peak(tmp_path: Path) -> None:
+def test_payload_finish_reports_cpu_and_the_memory_of_its_process_tree(tmp_path: Path) -> None:
     async def fn() -> None:
         return None
 
     asyncio.run(run_payload(fn, (), {}, attempt=ATTEMPT, ctx=ctx(tmp_path)))
     attrs = finish_attrs(tmp_path)
     assert {"cpu_user_s", "cpu_sys_s", "cpu_children_s"} <= set(attrs)
-    # No per-task memory: a long-lived worker's peak is not a task's (the job peak is in the cost).
-    assert not any("rss" in key for key in attrs)
+    # Sampled from the payload's start, so a warm worker's earlier tasks do not leak in.
+    assert 0 < attrs["mem_start_mb"] <= attrs["mem_peak_mb"]
+    assert attrs["child_names"] == [] and attrs["child_peaks_mb"] == []
+    assert not any("rss" in key for key in attrs)  # no process-lifetime peak
 
 
 def test_a_payload_that_raises_is_wrapped_as_a_stage_error(tmp_path: Path) -> None:

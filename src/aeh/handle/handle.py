@@ -50,6 +50,7 @@ from aeh.observe.events.schema import (
     Source,
     TaskEvent,
 )
+from aeh.observe.sources.memory import POLL_S
 from aeh.observe.timing.clock import stamp
 
 AsyncFn = Callable[..., Awaitable[Any]]
@@ -142,6 +143,7 @@ class Handle:
         sys_paths: tuple[str, ...] = (),
         log_path: Path | None = None,
         observe: bool = True,
+        memory_poll_s: float = POLL_S,
     ) -> None:
         """Create the Handle for one run.
 
@@ -155,6 +157,8 @@ class Handle:
             log_path: The run's shared log file, re-attached in every worker.
             observe: False writes no events anywhere, parent or worker, and leaves execution as it
                 is: the overhead pilot's baseline. Normal runs always observe.
+            memory_poll_s: Seconds between two samples of each payload's memory (the run's
+                ``memory_poll_s``); see ``aeh.observe.sources.memory``.
         """
         self._flow = flow
         self._observe = observe
@@ -168,6 +172,7 @@ class Handle:
             sys_paths=tuple(str(p) for p in sys_paths),
             log_path=str(log_path) if log_path else None,
             observe=observe,
+            memory_poll_s=memory_poll_s,
         )
         self._task_ids: set[TaskId] = set()  # every task id handed out in this run
 
