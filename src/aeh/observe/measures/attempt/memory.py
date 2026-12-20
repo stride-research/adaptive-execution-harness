@@ -1,11 +1,11 @@
 """Payload memory: what one attempt's process tree held while its payload ran.
 
 Read from ``payload_finish``, written by ``aeh.observe.sources.memory.payload_memory``. Sampled
-every ``memory_poll_s`` from the payload's start, so a reused (warm) worker's earlier tasks do not
+every ``memory_poll_s`` from the payload's start, so a reused worker's earlier tasks do not
 leak in. RSS counts a shared page in every process that maps it: these numbers attribute memory to
 attempts and do not add up to the job's total, which is ``memory_sample`` and ``memory.peak``.
 
-Example (a fold on a warm worker)::
+Example (a fold on a reused worker)::
 
     mem_start_mb = 1410.0      the worker before the payload (imports, caches of earlier tasks)
     mem_peak_mb  = 15100.0     worker + colabfold_batch at the sampled peak
@@ -44,7 +44,7 @@ def payload_memory_peak_mb(attempt: Attempt) -> Measurement:
     and every process it started, sampled every ``memory_poll_s`` from ``payload_start`` to
     ``payload_finish``, both ends included.
 
-    Interpretation: how much memory running this attempt took, warm worker included. Use it to
+    Interpretation: how much memory running this attempt took, its worker included. Use it to
     decide how many such attempts fit in the job's memory at once. A lower bound: a peak shorter
     than ``memory_poll_s`` can fall between two samples (a child's own peak in
     ``child_peaks_mb`` does not have that gap).
@@ -69,7 +69,7 @@ def payload_memory_added_mb(attempt: Attempt) -> Measurement:
     Interpretation: the memory this attempt's work needed on top of what the worker already
     held. Approximate, for four reasons: the peak is sampled; memory the payload freed before the
     peak is not subtracted; a module the payload imported for the first time is counted here and
-    stays with the worker for later attempts (a cold attempt shows more than a warm one); and a
+    stays with the worker for later attempts (a worker's first attempt shows more); and a
     page shared with another process counts in full.
 
     Args:

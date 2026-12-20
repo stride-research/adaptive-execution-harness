@@ -5,7 +5,7 @@ Why both: the job's ``memory.peak`` says the job reached its limit, not who used
 ColabFold predictions at 13-14 GB each were the cause; a diagnostic run had to find it.
 
 ``payload_memory`` (worker side, around every payload) samples the payload's process tree: this
-worker plus every process it started. Sampling starts with the payload, so what a reused (warm)
+worker plus every process it started. Sampling starts with the payload, so what a reused
 worker ran before does not leak in, which a process-lifetime peak would (the measurement spec's
 caveat). Per child it also keeps the kernel's own high-water mark (``VmHWM``), exact and spike-proof
 for a child the payload started, such as ``colabfold_batch``.
@@ -84,7 +84,7 @@ def payload_memory(
 ) -> Generator[None, None, None]:
     """Write into ``attrs`` the memory of this process and its children while the block runs.
 
-    Fields: ``mem_start_mb`` (the tree's total at the start: a warm worker's baseline),
+    Fields: ``mem_start_mb`` (the tree's total at the start: a reused worker's baseline),
     ``mem_peak_mb`` (the largest total sampled during the block, start and end included), and
     ``child_names`` / ``child_peaks_mb``: every child process seen, largest peak first. A child's
     peak is the larger of its sampled RSS and the kernel's ``VmHWM``. Never raises, and never

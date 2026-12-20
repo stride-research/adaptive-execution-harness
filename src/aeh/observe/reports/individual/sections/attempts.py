@@ -159,11 +159,9 @@ def build(run: RunData) -> Section:
                 cells.append(Explained(v, ex.phase(name, attempt, m, fn)))
             subs.append(task.sub_stage)
             outcome = attempt.outcome.value if attempt.outcome else "unfinished"
-            start = attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_START)
-            index = start.attrs.get("process_payload_index") if start is not None else None
-            rows.append([label, task.stage, outcome, _worker_cell(index), *cells])
+            rows.append([label, task.stage, outcome, *cells])
             rows[-1] += _memory_cells(attempt, gaps)
-    columns = [Column("Attempt"), Column("Stage"), Column("Outcome"), _WORKER_COLUMN]
+    columns = [Column("Attempt"), Column("Stage"), Column("Outcome")]
     columns += [Column(name, "s", ex.definition(fn)) for name, fn, _ in measures]
     columns += [
         Column("Memory peak", "count", ex.definition(payload_memory_peak_mb) + " In MB."),
@@ -218,16 +216,6 @@ def build(run: RunData) -> Section:
     )
 
 
-_WORKER_COLUMN = Column(
-    "Worker",
-    definition=(
-        "Cold: the first payload its worker process ran, so it paid the module imports. Warm "
-        "(n): the n-th payload of a reused worker (Dragon's Batch backend), which did not, so the "
-        "same work shows less CPU. n/a: the run predates this record."
-    ),
-)
-
-
 def _memory_cells(attempt: Attempt, gaps: list[Gap]) -> list[TableCell]:
     """The attempt's memory peak and memory added, each with its children in the hover."""
     finish = attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_FINISH)
@@ -243,16 +231,6 @@ def _memory_cells(attempt: Attempt, gaps: list[Gap]) -> list[TableCell]:
     added = value_of(added_m, "attempts: memory added", gaps)
     raw = a.get("mem_start_mb")
     start = float(raw) if isinstance(raw, int | float) else None
-    first = attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_START)
-    index = first.attrs.get("process_payload_index") if first is not None else None
-    worker = (
-        "; cold (its worker's first payload): includes the modules it imported, which stay with "
-        "the worker"
-        if index == 1
-        else f"; warm (payload {index} of its worker): imports already paid"
-        if isinstance(index, int)
-        else ""
-    )
     source = [ex.inp("payload_finish", peak, "count", ex.SRC_PAYLOAD_MEM)]
     return [
         Explained(
@@ -270,7 +248,7 @@ def _memory_cells(attempt: Attempt, gaps: list[Gap]) -> list[TableCell]:
             added,
             How(
                 "mem_peak_mb - mem_start_mb",
-                f"{_mb(peak)} MB - {_mb(start)} MB = {_mb(added)} MB{worker}"
+                f"{_mb(peak)} MB - {_mb(start)} MB = {_mb(added)} MB"
                 if added is not None
                 else (added_m.reason or ""),
                 source,
@@ -283,13 +261,6 @@ def _memory_cells(attempt: Attempt, gaps: list[Gap]) -> list[TableCell]:
 def _mb(value: object) -> str:
     """Megabytes for a hover: ``13,688``; ``?`` when unknown."""
     return f"{value:,.0f}" if isinstance(value, int | float) else "?"
-
-
-def _worker_cell(index: object) -> TableCell:
-    """``cold`` for a process's first payload, ``warm (n)`` for its n-th, None if unknown."""
-    if not isinstance(index, int):
-        return None
-    return "cold" if index == 1 else f"warm ({index})"
 
 
 def _dedupe(gaps: list[Gap]) -> list[Gap]:

@@ -127,24 +127,16 @@ def _usage() -> tuple[float, float, float]:
     return me.ru_utime, me.ru_stime, kids.ru_utime + kids.ru_stime
 
 
-_payloads_run = 0  # payloads this process has started; see _given
-
-
 def _given() -> dict[str, AttrValue]:
-    """What the process was given: its CPU cores, its visible GPUs, and its payload count.
+    """What the process was given: its CPU cores and its visible GPUs.
 
-    ``process_payload_index`` is 1 for the first payload this process runs and grows by one per
-    payload. Under the Batch backend workers outlive tasks: a payload with index 1 pays the
-    process's module imports, a later one does not, so its CPU is lower for the same work. Under
-    a backend that starts a process per task it is always 1.
+    Whether a payload was the first in its (reused) worker, and so paid the imports, is not
+    recorded: dropped 2026-12-20 until configuration H needs per-task costs of in-worker stages.
     """
-    global _payloads_run
-    _payloads_run += 1
     cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
     return {
         "cores": cores,
         "gpus": os.environ.get("CUDA_VISIBLE_DEVICES"),
-        "process_payload_index": _payloads_run,
     }
 
 

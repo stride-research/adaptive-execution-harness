@@ -39,7 +39,7 @@ def test_payload_finish_reports_cpu_and_the_memory_of_its_process_tree(tmp_path:
     asyncio.run(run_payload(fn, (), {}, attempt=ATTEMPT, ctx=ctx(tmp_path)))
     attrs = finish_attrs(tmp_path)
     assert {"cpu_user_s", "cpu_sys_s", "cpu_children_s"} <= set(attrs)
-    # Sampled from the payload's start, so a warm worker's earlier tasks do not leak in.
+    # Sampled from the payload's start, so a reused worker's earlier tasks do not leak in.
     assert 0 < attrs["mem_start_mb"] <= attrs["mem_peak_mb"]
     assert attrs["child_names"] == [] and attrs["child_peaks_mb"] == []
     assert not any("rss" in key for key in attrs)  # no process-lifetime peak
@@ -116,20 +116,3 @@ def test_a_cpu_worker_has_no_gpu_fields(tmp_path: Path) -> None:
 
     asyncio.run(run_payload(fn, (), {}, attempt=ATTEMPT, ctx=ctx(tmp_path)))
     assert not {"gpu_busy_s", "gpu_error"} & set(finish_attrs(tmp_path))
-
-
-def test_each_payload_records_its_position_in_its_process(tmp_path: Path) -> None:
-    # A long-lived worker (Batch backend) runs several payloads: the first pays the imports.
-    async def fn() -> None:
-        return None
-
-    for _ in range(2):
-        asyncio.run(run_payload(fn, (), {}, attempt=ATTEMPT, ctx=ctx(tmp_path)))
-    starts = [
-        json.loads(line)["attrs"]
-        for path in tmp_path.glob("**/*.jsonl")
-        for line in path.read_text().splitlines()
-        if json.loads(line)["event_type"] == "payload_start"
-    ]
-    first, second = (s["process_payload_index"] for s in starts)
-    assert second == first + 1
