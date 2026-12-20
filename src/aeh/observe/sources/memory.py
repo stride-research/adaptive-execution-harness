@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
@@ -79,7 +79,9 @@ class _Tree:
 
 
 @contextmanager
-def payload_memory(attrs: dict[str, AttrValue], poll_s: float = POLL_S) -> Iterator[None]:
+def payload_memory(
+    attrs: dict[str, AttrValue], poll_s: float = POLL_S
+) -> Generator[None, None, None]:
     """Write into ``attrs`` the memory of this process and its children while the block runs.
 
     Fields: ``mem_start_mb`` (the tree's total at the start: a warm worker's baseline),

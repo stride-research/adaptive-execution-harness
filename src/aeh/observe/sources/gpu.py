@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import os
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager, suppress
 from typing import Any
 
@@ -58,7 +58,7 @@ def _usage(gpus: list[Any], pid: int) -> tuple[float, float] | None:
 
 
 @contextmanager
-def gpu_busy(attrs: dict[str, AttrValue]) -> Iterator[None]:
+def gpu_busy(attrs: dict[str, AttrValue]) -> Generator[None, None, None]:
     """Write into ``attrs`` the GPU time of the processes started inside the block.
 
     Three fields: ``gpu_held_s`` (how long they held a GPU), ``gpu_busy_s`` (how long one of their

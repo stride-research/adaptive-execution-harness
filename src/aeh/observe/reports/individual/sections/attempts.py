@@ -243,6 +243,16 @@ def _memory_cells(attempt: Attempt, gaps: list[Gap]) -> list[TableCell]:
     added = value_of(added_m, "attempts: memory added", gaps)
     raw = a.get("mem_start_mb")
     start = float(raw) if isinstance(raw, int | float) else None
+    first = attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_START)
+    index = first.attrs.get("process_payload_index") if first is not None else None
+    worker = (
+        "; cold (its worker's first payload): includes the modules it imported, which stay with "
+        "the worker"
+        if index == 1
+        else f"; warm (payload {index} of its worker): imports already paid"
+        if isinstance(index, int)
+        else ""
+    )
     source = [ex.inp("payload_finish", peak, "count", ex.SRC_PAYLOAD_MEM)]
     return [
         Explained(
@@ -260,7 +270,7 @@ def _memory_cells(attempt: Attempt, gaps: list[Gap]) -> list[TableCell]:
             added,
             How(
                 "mem_peak_mb - mem_start_mb",
-                f"{_mb(peak)} MB - {_mb(start)} MB = {_mb(added)} MB"
+                f"{_mb(peak)} MB - {_mb(start)} MB = {_mb(added)} MB{worker}"
                 if added is not None
                 else (added_m.reason or ""),
                 source,
