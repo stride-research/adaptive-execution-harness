@@ -6,7 +6,8 @@ finish to the Handle recording the end) and submitted to terminal exist everywhe
 dispatch delay (admission) and result return and submitted to result (``result_available``;
 the measurement spec's "end to end") need the
 Coordinator (H, D, G) and read n/a in S and A. Each cell explains itself: the two events
-subtracted, their times, and the measure's definition.
+subtracted, their times, and the measure's definition. "Every attempt" also has the memory its
+process tree held while the payload ran (peak and added), from ``payload_finish``.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from typing import Any
 from aeh.observe.events.schema import TaskEvent
 from aeh.observe.measures.attempt.admission import dispatch_delay_s, ready_wait_s
 from aeh.observe.measures.attempt.backend import launch_delay_s, pre_start_delay_s
+from aeh.observe.measures.attempt.memory import payload_memory_added_mb, payload_memory_peak_mb
 from aeh.observe.measures.attempt.payload import payload_wall_s
 from aeh.observe.measures.attempt.result import (
     attempt_e2e_s,
@@ -160,8 +162,13 @@ def build(run: RunData) -> Section:
             start = attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_START)
             index = start.attrs.get("process_payload_index") if start is not None else None
             rows.append([label, task.stage, outcome, _worker_cell(index), *cells])
+            rows[-1] += _memory_cells(attempt, gaps)
     columns = [Column("Attempt"), Column("Stage"), Column("Outcome"), _WORKER_COLUMN]
     columns += [Column(name, "s", ex.definition(fn)) for name, fn, _ in measures]
+    columns += [
+        Column("Memory peak", "count", ex.definition(payload_memory_peak_mb) + " In MB."),
+        Column("Memory added", "count", ex.definition(payload_memory_added_mb) + " In MB."),
+    ]
     stats = [
         [name, *_stats(vals, fn)] for (name, fn, _), vals in zip(measures, values, strict=True)
     ]
@@ -219,6 +226,53 @@ _WORKER_COLUMN = Column(
         "same work shows less CPU. n/a: the run predates this record."
     ),
 )
+
+
+def _memory_cells(attempt: Attempt, gaps: list[Gap]) -> list[TableCell]:
+    """The attempt's memory peak and memory added, each with its children in the hover."""
+    finish = attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_FINISH)
+    a = finish.attrs if finish is not None else {}
+    names, peaks = a.get("child_names"), a.get("child_peaks_mb")
+    children = (
+        ", ".join(f"{n} {_mb(p)} MB" for n, p in zip(names, peaks, strict=True))
+        if isinstance(names, list) and isinstance(peaks, list) and names
+        else "none seen"
+    )
+    peak_m, added_m = payload_memory_peak_mb(attempt), payload_memory_added_mb(attempt)
+    peak = value_of(peak_m, "attempts: memory peak", gaps)
+    added = value_of(added_m, "attempts: memory added", gaps)
+    raw = a.get("mem_start_mb")
+    start = float(raw) if isinstance(raw, int | float) else None
+    source = [ex.inp("payload_finish", peak, "count", ex.SRC_PAYLOAD_MEM)]
+    return [
+        Explained(
+            peak,
+            How(
+                "read from payload_finish (mem_peak_mb)",
+                f"{_mb(peak)} MB; child processes (own peaks): {children}"
+                if peak is not None
+                else (peak_m.reason or ""),
+                source,
+                ex.definition(payload_memory_peak_mb),
+            ),
+        ),
+        Explained(
+            added,
+            How(
+                "mem_peak_mb - mem_start_mb",
+                f"{_mb(peak)} MB - {_mb(start)} MB = {_mb(added)} MB"
+                if added is not None
+                else (added_m.reason or ""),
+                source,
+                ex.definition(payload_memory_added_mb),
+            ),
+        ),
+    ]
+
+
+def _mb(value: object) -> str:
+    """Megabytes for a hover: ``13,688``; ``?`` when unknown."""
+    return f"{value:,.0f}" if isinstance(value, int | float) else "?"
 
 
 def _worker_cell(index: object) -> TableCell:

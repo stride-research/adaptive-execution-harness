@@ -120,7 +120,7 @@ def test_s_has_every_phase_column_with_coordinator_phases_not_applicable(run: Pa
     attempts = section(build_report(run).sections, "attempts")
     names = [c.name for c in table(attempts, "Every attempt").columns]
     assert names[3] == "Worker"  # cold or warm (n); n/a in this run, which predates the record
-    assert names[4:] == [  # in the order the events happen, then the two totals
+    assert names[4:13] == [  # in the order the events happen, then the two totals
         "Ready wait",
         "Dispatch delay",
         "Pre-start delay",
@@ -131,9 +131,11 @@ def test_s_has_every_phase_column_with_coordinator_phases_not_applicable(run: Pa
         "Submitted to terminal",
         "Submitted to result",
     ]
+    assert names[13:] == ["Memory peak", "Memory added"]
     ready = names.index("Ready wait")
     assert all(val(row[ready]) is None for row in table(attempts, "Every attempt").rows)
-    assert {g.status for g in attempts.gaps} == {"not_applicable"}  # reasons in Data quality
+    # Reasons in Data quality: the Coordinator's phases, and memory this run predates.
+    assert {g.status for g in attempts.gaps} == {"not_applicable", "not_collected"}
 
 
 def test_a_run_without_manifest_still_reports_and_says_what_is_missing(tmp_path: Path) -> None:
@@ -316,3 +318,86 @@ def test_a_sectioned_config_shows_its_sections(run: Path) -> None:
         ("run", "batch_workers"),
         ("deployment", "out_dir"),
     ]
+
+
+def add_memory(run_dir: Path) -> None:
+    """Add what a run since 2026-12-20 writes to one that predates memory sampling.
+
+    Memory fields on every payload_finish, and three memory_sample events from the parent at 10,
+    20 and 30 s.
+    """
+    for path in (run_dir / "events").glob("worker-*.jsonl"):
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        for r in rows:
+            if r["event_type"] == "payload_finish":
+                fold = "fold_oligomer" in r["attempt_id"]
+                r["attrs"] |= {
+                    "mem_start_mb": 1400.0,
+                    "mem_peak_mb": 15100.0 if fold else 1900.0,
+                    "child_names": ["colabfold_batch", "python"] if fold else [],
+                    "child_peaks_mb": [13688.0, 610.3] if fold else [],
+                }
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (parent,) = [p for p in (run_dir / "events").glob("*.jsonl") if "worker" not in p.name]
+    rows = [json.loads(line) for line in parent.read_text().splitlines()]
+    started = next(r for r in rows if r["event_type"] == "run_started")
+    counter = max(r["counter"] for r in rows)
+    for i, current in enumerate((5000.0, 40000.0, 12000.0), start=1):
+        rows.append(
+            started
+            | {
+                "event_id": f"mem{i}",
+                "event_type": "memory_sample",
+                "counter": counter + i,
+                "t_mono": started["t_mono"] + i * 10 * 10**9,
+                "attrs": {
+                    "current_mb": current,
+                    "anon_mb": current - 600,
+                    "shmem_mb": 300.0,
+                    "file_mb": 300.0,
+                },
+            }
+        )
+    parent.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def test_every_attempt_shows_its_memory_and_the_children_behind_it(run: Path) -> None:
+    add_memory(run)
+    attempts = section(build_report(run).sections, "attempts")
+    every = table(attempts, "Every attempt")
+    names = [c.name for c in every.columns]
+    fold = next(r for r in every.rows if "fold_oligomer" in str(r[0]))
+    peak, added = fold[names.index("Memory peak")], fold[names.index("Memory added")]
+    assert (val(peak), val(added)) == (15100.0, 13700.0)
+    assert isinstance(peak, Explained) and "colabfold_batch 13,688 MB" in peak.how.numbers
+
+
+def test_memory_by_stage_names_the_largest_attempt_and_child(run: Path) -> None:
+    add_memory(run)
+    rows = {
+        r[0]: r
+        for r in table(section(build_report(run).sections, "cost_by_stage"), "Memory by stage").rows
+    }
+    largest, median_added, child = rows["fold"][1:]
+    assert (val(largest), val(median_added), val(child)) == (15100.0, 13700.0, 13688.0)
+    assert (
+        isinstance(child, Explained)
+        and "colabfold_batch in attempt fold_oligomer" in child.how.numbers
+    )
+
+
+def test_the_job_memory_figure_stacks_the_samples_under_the_limit(run: Path) -> None:
+    add_memory(run)
+    (run / "slurm" / "cgroup_memory.events").write_text("oom 0\noom_kill 0\n")
+    cost = section(build_report(run).sections, "cost")
+    (fig,) = [f for f in cost.figures if f.kind == "memory"]
+    assert fig.data["t"] == [10.0, 20.0, 30.0] and fig.data["anon"] == [4400.0, 39400.0, 11400.0]
+    assert fig.data["limit"] == 98304.0 and {s["name"] for s in fig.data["stages"]} >= {"fold"}
+    killed = next(r for r in table(cost, "Memory").rows if r[0] == "Processes killed for memory")
+    assert val(killed[1]) == 0
+
+
+def test_a_run_without_memory_samples_says_why_the_figure_is_missing(run: Path) -> None:
+    cost = section(build_report(run).sections, "cost")
+    (fig,) = [f for f in cost.figures if f.kind == "memory"]
+    assert "no memory_sample events" in fig.data["unavailable"]

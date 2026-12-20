@@ -10,10 +10,10 @@ from aeh.observe.events.schema import AttrValue
 from aeh.observe.events.sink import JsonlSink
 from aeh.observe.sources.memory import JobMemoryWatch, payload_memory
 
-# A child that holds about 200 MB for 1.5 s, then exits: like colabfold_batch, a fresh process the
+# A child that holds about 200 MB for 3 s, then exits: like colabfold_batch, a fresh process the
 # payload starts, whose peak must be attributed to that payload.
 HOLD_200_MB = (
-    "import time; x = bytearray(200 * 2**20); x[::4096] = b'1' * len(x[::4096]); time.sleep(1.5)"
+    "import time; x = bytearray(200 * 2**20); x[::4096] = b'1' * len(x[::4096]); time.sleep(3)"
 )
 
 

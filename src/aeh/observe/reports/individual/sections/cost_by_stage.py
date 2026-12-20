@@ -5,11 +5,19 @@ Sources: ``payload_finish`` of every attempt (``cpu_user_s`` + ``cpu_sys_s`` + `
 stage (stages overlap in A), so there is no per-stage utilization of the allocation; instead
 "CPU cores per task" is CPU used over task-seconds: how many cores the stage's tasks kept busy
 while running (the measurement spec's ``mean_cpu_units_used``). Every number explains itself.
+
+"Memory by stage" reads ``payload_finish``'s memory fields: per stage, its largest attempt peak
+(how much one such attempt needs, which sets how many fit at once), the median memory an attempt
+added, and the largest child process peak (exact, the kernel's ``VmHWM``).
 """
 
 from __future__ import annotations
 
+from statistics import median
+
 from aeh.observe.events.schema import TaskEvent
+from aeh.observe.measures.attempt.memory import payload_memory_added_mb, payload_memory_peak_mb
+from aeh.observe.measures.status import Status
 from aeh.observe.reports.common.section import (
     Column,
     Explained,
@@ -174,10 +182,90 @@ def build(run: RunData) -> Section:
             "task is CPU used over task-seconds: 0.3 means the tasks mostly waited, 7.5 means "
             "they kept about 7.5 cores busy."
         ),
-        tables=[table],
+        tables=[table, _memory_table(run)],
         figures=[figure],
         notes=[
             "CPU cores per task is unreliable for stages whose tasks last under about a second: "
             "process start-up CPU then dominates (export can read above its 8 CPUs)."
         ],
+    )
+
+
+def _memory_table(run: RunData) -> Table:
+    """One row per stage: largest attempt peak, median added, largest child peak."""
+    peaks: dict[str, list[tuple[float, str]]] = {}  # stage: (peak MB, attempt)
+    added: dict[str, list[float]] = {}
+    child: dict[str, tuple[float, str, str]] = {}  # stage: (peak MB, process name, attempt)
+    for task in run.tasks:
+        stage = task.stage or "unknown"
+        for k, attempt in task.attempts.items():
+            label = str(task.id).removeprefix("t-") + (f" (attempt {k})" if k > 1 else "")
+            peak, more = payload_memory_peak_mb(attempt), payload_memory_added_mb(attempt)
+            if peak.status is Status.MEASURED and peak.value is not None:
+                peaks.setdefault(stage, []).append((float(peak.value), label))
+            if more.status is Status.MEASURED and more.value is not None:
+                added.setdefault(stage, []).append(float(more.value))
+            finish = attempt.aeh_lifecycle.get(TaskEvent.PAYLOAD_FINISH)
+            a = finish.attrs if finish is not None else {}
+            names, values = a.get("child_names"), a.get("child_peaks_mb")
+            if isinstance(names, list) and isinstance(values, list) and values:
+                first = values[0]  # largest first, as written
+                if isinstance(first, int | float) and (
+                    stage not in child or first > child[stage][0]
+                ):
+                    child[stage] = (float(first), str(names[0]), label)
+    rows: list[list[TableCell]] = []
+    for stage in run.stages:
+        p, d, c = peaks.get(stage, []), added.get(stage, []), child.get(stage)
+        best = max(p) if p else None
+        rows.append(
+            [
+                stage,
+                Explained(
+                    best[0] if best else None,
+                    How(
+                        "largest mem_peak_mb over the stage's attempts",
+                        f"{best[0]:,.0f} MB, attempt {best[1]} (of {len(p)} measured)"
+                        if best
+                        else "no attempt with memory (runs before 2026-12-20 have none)",
+                        [ex.inp("attempts", len(p), "count", ex.SRC_PAYLOAD_MEM)],
+                        ex.definition(payload_memory_peak_mb),
+                    ),
+                ),
+                Explained(
+                    round(median(d), 1) if d else None,
+                    How(
+                        "median of (mem_peak_mb - mem_start_mb) over the stage's attempts",
+                        f"median of {len(d)} values = {median(d):,.0f} MB" if d else "no value",
+                        [ex.inp("attempts", len(d), "count", ex.SRC_PAYLOAD_MEM)],
+                        ex.definition(payload_memory_added_mb),
+                    ),
+                ),
+                Explained(
+                    c[0] if c else None,
+                    How(
+                        "largest child_peaks_mb over the stage's attempts",
+                        f"{c[0]:,.0f} MB, {c[1]} in attempt {c[2]}" if c else "no child process",
+                        [ex.inp("attempts", len(p), "count", ex.SRC_PAYLOAD_MEM)],
+                        "A child process's own peak resident memory: the larger of its sampled "
+                        "RSS and the kernel's VmHWM, so exact for a process the payload started "
+                        "and saw at least once.",
+                    ),
+                ),
+            ]
+        )
+    return Table(
+        "Memory by stage",
+        [
+            Column("Stage"),
+            Column(
+                "Largest attempt peak",
+                "count",
+                "MB: the most one attempt's process tree (worker + children) held at once. How "
+                "many attempts of the stage fit in the job's memory at the same time.",
+            ),
+            Column("Median added", "count", "MB an attempt typically added to its worker."),
+            Column("Largest child peak", "count", "MB: the biggest single child process."),
+        ],
+        rows,
     )

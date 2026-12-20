@@ -27,6 +27,7 @@ SRC_CGROUP = "slurm/cgroup_cpu.stat (usage_usec at the job's end)"
 SRC_PAYLOAD_CPU = "payload_finish events: cpu_user_s + cpu_sys_s + cpu_children_s"
 SRC_GPU_BUSY = "payload_finish of GPU tasks: gpu_busy_s (NVIDIA accounting mode)"
 SRC_PAYLOAD_TIME = "payload_start and payload_finish events (worker, monotonic clock)"
+SRC_PAYLOAD_MEM = "payload_finish events: mem_start_mb, mem_peak_mb, child_names, child_peaks_mb"
 
 
 def definition(fn: Callable[..., Any]) -> str:

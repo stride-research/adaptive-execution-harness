@@ -105,6 +105,38 @@
           tickfont: { family: t.mono, size: 11 } }),
       })];
     },
+    // Job memory over time: process memory, /dev/shm and page cache stacked, the limit dashed,
+    // and each stage's payload span as a shaded band behind.
+    memory(d, t) {
+      const area = (key, name, slot) => ({
+        type: 'scatter', mode: 'lines', stackgroup: 'mem', name, x: d.t, y: d[key],
+        line: { width: 1, color: t.slot(slot) }, fillcolor: t.slot(slot) + '66',
+        hovertemplate: `${name}: %{y:,.0f} MB at %{x:.0f} s<extra></extra>`,
+      });
+      const traces = [area('anon', 'process memory', 1), area('shmem', '/dev/shm', 2),
+        area('file', 'page cache', 3)];
+      const end = d.t[d.t.length - 1];
+      if (d.limit) {
+        traces.push({ type: 'scatter', mode: 'lines', name: 'limit (--mem)', x: [0, end],
+          y: [d.limit, d.limit], line: { color: t.text, width: 1.5, dash: 'dash' },
+          hovertemplate: `limit: %{y:,.0f} MB<extra></extra>` });
+      }
+      // Neutral bands, alternating, so stages never borrow the memory kinds' colours. Only a stage
+      // wider than 4 % of the run gets a label above the plot: short ones would overlap.
+      const shapes = d.stages.map((s, i) => ({ type: 'rect', xref: 'x', yref: 'paper',
+        x0: s.start, x1: s.end, y0: 0, y1: 1, fillcolor: t.neutral, opacity: i % 2 ? 0.08 : 0.2,
+        line: { width: 0 }, layer: 'below' }));
+      const notes = d.stages.filter((s) => s.end - s.start > 0.04 * end).map((s) => ({
+        x: (s.start + s.end) / 2, y: 1, xref: 'x', yref: 'paper', yanchor: 'bottom',
+        text: s.name, showarrow: false, font: { size: 10, color: t.text } }));
+      return [traces, layout(t, {
+        height: 340, showlegend: true, shapes, annotations: notes,
+        margin: { l: 10, r: 16, t: 24, b: 80 },
+        legend: { orientation: 'h', x: 0, y: -0.25, yanchor: 'top', traceorder: 'normal' },
+        xaxis: axis(t, { title: { text: SECONDS }, range: [0, end] }),
+        yaxis: axis(t, { title: { text: 'MB' }, rangemode: 'tozero' }),
+      })];
+    },
     // Paired runs: per row, the off and on values as two dots joined by a line.
     pairs(d, t) {
       const labels = d.points.map((p) => p.label);

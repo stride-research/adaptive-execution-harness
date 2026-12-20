@@ -2,10 +2,15 @@
 
 Source: ``cost_profile`` (Slurm capture plus events). No charging policy: one allocated
 CPU-second costs one CPU-second. CPU and GPU are never added together.
+
+Memory: the allocation, the job's peak, the processes the kernel killed at the limit
+(``slurm/cgroup_memory.events``), and the job's memory over time from ``memory_sample`` events
+(process memory, ``/dev/shm`` and page cache, stacked), with each stage's span behind it.
 """
 
 from __future__ import annotations
 
+from aeh.observe.events.schema import ObservationEvent, TaskEvent
 from aeh.observe.reports.common.section import (
     Column,
     Explained,
@@ -160,7 +165,7 @@ def build(run: RunData) -> Section:
             "row it sits under. CPU and GPU are kept apart; one allocated second costs one second."
         ),
         tables=[table, _memory(run, gaps)],
-        figures=figures,
+        figures=[*figures, memory_figure(run)],
         gaps=gaps,
     )
 
@@ -215,6 +220,7 @@ def _memory(run: RunData, gaps: list[Gap]) -> Table:
             ),
             c.memory_peak_mb.status.value,
         ],
+        _killed_row(run),
     ]
     return Table(
         "Memory",
@@ -231,3 +237,71 @@ def _memory(run: RunData, gaps: list[Gap]) -> Table:
 def _share(part: float | None, whole: float | None) -> float | None:
     """``part`` as a percentage of ``whole``; None if either is unknown or ``whole`` is 0."""
     return 100 * part / whole if part is not None and whole else None
+
+
+def _killed_row(run: RunData) -> list[TableCell]:
+    """Processes the kernel killed at the job's memory limit, from memory.events."""
+    kills = run.allocation.job_oom_kills if run.allocation else None
+    return [
+        "Processes killed for memory",
+        Explained(
+            kills,
+            How(
+                "read from slurm/cgroup_memory.events (oom_kill)",
+                f"{kills} killed" if kills is not None else "memory.events not captured",
+                [Input("oom_kill", kills, "count", "slurm/cgroup_memory.events")],
+                "Processes the kernel killed because the job reached its --mem limit. Any kill "
+                "fails the validation: a stage may catch its process's death and go on, doing "
+                "less work than asked. A count, not MB.",
+            ),
+        ),
+        None,
+        "measured" if kills is not None else "not_collected",
+    ]
+
+
+_MEMORY_TITLE = "Job memory over time"
+
+
+def memory_figure(run: RunData) -> Figure:
+    """The job's memory over time, stacked by kind, with the limit and each stage's span.
+
+    Data for the ``memory`` recipe: ``t`` (seconds since run start), ``anon``, ``shmem`` and
+    ``file`` (MB), ``limit`` (MB or None) and ``stages`` (name, slot, start, end: first payload
+    start to last payload finish).
+    """
+    samples = [e for e in run.events if e.event_type == ObservationEvent.MEMORY_SAMPLE]
+    points = [
+        (at, e.attrs) for e in samples if "current_mb" in e.attrs and (at := run.at(e)) is not None
+    ]
+    if not points:
+        errors = [str(e.attrs["error"]) for e in samples if "error" in e.attrs]
+        why = errors[0] if errors else "no memory_sample events (runs before 2026-12-20 have none)"
+        return not_drawn("memory", _MEMORY_TITLE, why)
+    spans: dict[str, list[float]] = {}
+    for task in run.tasks:
+        for attempt in task.attempts.values():
+            for point in (TaskEvent.PAYLOAD_START, TaskEvent.PAYLOAD_FINISH):
+                at = run.at(attempt.aeh_lifecycle.get(point))
+                if at is not None:
+                    spans.setdefault(task.stage or "unknown", []).append(at)
+    alloc = run.allocation.mem_mb if run.allocation else None
+    return Figure(
+        "memory",
+        _MEMORY_TITLE,
+        {
+            "t": [round(t, 2) for t, _ in points],
+            "anon": [a.get("anon_mb") for _, a in points],
+            "shmem": [a.get("shmem_mb") for _, a in points],
+            "file": [a.get("file_mb") for _, a in points],
+            "limit": alloc,
+            "stages": [
+                {"name": s, "slot": i + 1, "start": min(spans[s]), "end": max(spans[s])}
+                for i, s in enumerate(run.stages)
+                if s in spans
+            ],
+        },
+        "The job's memory, sampled from its cgroup every memory_poll_s: process memory, /dev/shm "
+        "(Dragon's pools) and page cache, stacked to what counts against --mem (the dashed "
+        "line). Shaded bands: when each stage's payloads ran. Hover for the values.",
+    )
