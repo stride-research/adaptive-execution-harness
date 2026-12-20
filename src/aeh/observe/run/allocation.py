@@ -17,7 +17,7 @@ from pathlib import Path
 from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
-from aeh.observe.run.slurm import CGROUP_FILE, MEMORY_FILE, SLURM_DIR
+from aeh.observe.run.slurm import CGROUP_FILE, EVENTS_FILE, MEMORY_FILE, SLURM_DIR
 
 
 @dataclass(frozen=True, config=ConfigDict(strict=True))
@@ -33,6 +33,9 @@ class Allocation:
         mem_mb: Allocated memory (``AllocTRES`` ``mem``), or None if not stated.
         job_memory_peak_mb: The most memory the whole job held at once (the cgroup's
             ``memory.peak``), or None if it was not captured.
+        job_oom_kills: Processes the kernel killed because the job reached its memory limit
+            (``memory.events`` ``oom_kill``), or None if it was not captured. A measured 0 means
+            none was killed.
     """
 
     cpus: int
@@ -41,6 +44,7 @@ class Allocation:
     job_cpu_s: float | None
     mem_mb: float | None = None
     job_memory_peak_mb: float | None = None
+    job_oom_kills: int | None = None
 
 
 _MEM_UNITS = {"K": 1 / 1024, "M": 1.0, "G": 1024.0, "T": 1024.0 * 1024}
@@ -62,6 +66,24 @@ def _field(pattern: str, text: str, where: str) -> str:
     if match is None:
         raise ValueError(f"{where}: no {pattern!r}")
     return match.group(1)
+
+
+def oom_kills(run_dir: Path) -> int | None:
+    """Processes the kernel killed at the job's memory limit (``memory.events`` ``oom_kill``).
+
+    Args:
+        run_dir: The run's results directory.
+
+    Returns:
+        The count, or None if ``slurm/cgroup_memory.events`` was not captured.
+
+    Raises:
+        ValueError: If the file has no ``oom_kill`` line.
+    """
+    events = Path(run_dir) / SLURM_DIR / EVENTS_FILE
+    if not events.exists():
+        return None
+    return int(_field(r"(?m)^oom_kill (\d+)$", events.read_text(), EVENTS_FILE))
 
 
 def read_allocation(run_dir: Path) -> Allocation:
@@ -102,4 +124,5 @@ def read_allocation(run_dir: Path) -> Allocation:
         job_cpu_s=job_cpu_s,
         mem_mb=_mem_mb(tres.get("mem")),
         job_memory_peak_mb=peak_mb,
+        job_oom_kills=oom_kills(run_dir),
     )

@@ -11,7 +11,14 @@ from pathlib import Path
 
 import pytest
 
-from aeh.observe.run.slurm import CGROUP_FILE, MEMORY_FILE, SLURM_DIR, _job_cgroup_file, capture
+from aeh.observe.run.slurm import (
+    CGROUP_FILE,
+    EVENTS_FILE,
+    MEMORY_FILE,
+    SLURM_DIR,
+    _job_cgroup_file,
+    capture,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "slurm" / "gpu_run"
 
@@ -115,6 +122,6 @@ def test_the_end_capture_records_why_the_cgroup_counter_is_missing(fake_slurm: P
     capture(fake_slurm, "end")  # this machine is not inside a Slurm job cgroup
     out = fake_slurm / SLURM_DIR
     assert (out / "end.txt").exists() and not (out / CGROUP_FILE).exists()
-    assert not (out / MEMORY_FILE).exists()
+    assert not (out / MEMORY_FILE).exists() and not (out / EVENTS_FILE).exists()
     errors = (out / "errors.txt").read_text()
-    assert CGROUP_FILE in errors and MEMORY_FILE in errors
+    assert CGROUP_FILE in errors and MEMORY_FILE in errors and EVENTS_FILE in errors

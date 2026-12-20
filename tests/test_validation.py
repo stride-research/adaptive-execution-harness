@@ -15,11 +15,17 @@ from aeh.observe.reports.individual.sections.validation import Check, Validation
 
 RUN = Path(__file__).parent / "fixtures" / "runs" / "44594"
 
+# memory.events as the kernel writes it (cgroup v2). Job 44594 predates its capture (2026-12-20),
+# so the copy gets one with no kill; tests that need kills or a missing file change it.
+MEMORY_EVENTS = "low 0\nhigh 0\nmax 0\noom 0\noom_kill {kills}\noom_group_kill 0\n"
+
 
 @pytest.fixture
 def run(tmp_path: Path) -> Path:
     shutil.copytree(RUN, tmp_path / "44594_r0")
-    return tmp_path / "44594_r0"
+    run_dir = tmp_path / "44594_r0"
+    (run_dir / "slurm" / "cgroup_memory.events").write_text(MEMORY_EVENTS.format(kills=0))
+    return run_dir
 
 
 def found(run_dir: Path) -> dict[str, Check]:
@@ -164,3 +170,16 @@ def test_the_report_is_posted_with_a_sentence_saying_what_it_is(run: Path) -> No
 
     _, data = write_report(run)
     assert about(data).startswith("Execution report of run 44594_r0 (S): what the job was")
+
+
+def test_processes_killed_for_memory_fail_the_run(run: Path) -> None:
+    (run / "slurm" / "cgroup_memory.events").write_text(MEMORY_EVENTS.format(kills=4))
+    c = found(run)["no process killed for memory"]
+    assert c.result == "fail" and "killed 4 process(es) at the 96 GiB memory limit" in c.detail
+    assert build_report(run).verdict == "FAIL"
+
+
+def test_uncaptured_memory_events_warn_instead_of_passing(run: Path) -> None:
+    (run / "slurm" / "cgroup_memory.events").unlink()
+    c = found(run)["no process killed for memory"]
+    assert c.result == "warn" and "not captured" in c.detail

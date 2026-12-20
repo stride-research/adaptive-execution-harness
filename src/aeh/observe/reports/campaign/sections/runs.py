@@ -27,6 +27,7 @@ def build(campaign: Campaign) -> Section:
             "on" if r.observe else "off",
             r.rep,
             r.wall_s,
+            r.oom_kills,
             r.verdict or ("none (observation off)" if not r.observe else None),
             r.excluded or "yes",
         ]
@@ -39,9 +40,10 @@ def build(campaign: Campaign) -> Section:
         status="shown",
         summary=(
             "Every run the campaign submitted, in submission order. A run counts if it finished "
-            "(wall_s.txt exists), its manifest and config.used.json agree with the campaign, and, "
-            "when it observed, its validation verdict is not FAIL. Runs with observation off have "
-            "no events, so no report and no verdict."
+            "(wall_s.txt exists), the kernel killed none of its processes at the memory limit, its "
+            "manifest and config.used.json agree with the campaign, and, when it observed, its "
+            "validation verdict is not FAIL. Runs with observation off have no events, so no "
+            "report and no verdict: the memory check is their only check beyond finishing."
         ),
         notes=[
             "Job links open each run's report inside this campaign's folder "
@@ -64,6 +66,14 @@ def build(campaign: Campaign) -> Section:
                     Column("Observe"),
                     Column("Rep"),
                     Column("Wall time", "s", "wall_s.txt: the pipeline's wall time."),
+                    Column(
+                        "Killed for memory",
+                        "count",
+                        "Processes the kernel killed because the job reached its memory limit "
+                        "(slurm/cgroup_memory.events, oom_kill), captured with observation on or "
+                        "off. Blank: not captured. A run with any kill does not count: a stage "
+                        "may catch its process's death and go on, doing less work.",
+                    ),
                     Column("Verdict", definition="The validator's verdict, from report.json."),
                     Column("Counted"),
                 ],

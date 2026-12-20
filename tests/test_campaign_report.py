@@ -23,6 +23,7 @@ def make_run(
     letter: str = "S",
     observe: bool = True,
     verdict: str | None = "PASS",
+    kills: int | None = 0,
 ) -> Path:
     run = root / f"{job}_r0"
     run.mkdir()
@@ -32,6 +33,9 @@ def make_run(
     (run / "config.used.json").write_text(json.dumps({"observe": observe, "n_docks": 1}))
     if observe and verdict:
         (run / "report.json").write_text(json.dumps({"verdict": verdict}))
+    if kills is not None:
+        (run / "slurm").mkdir()
+        (run / "slurm" / "cgroup_memory.events").write_text(f"oom 0\noom_kill {kills}\n")
     return run
 
 
@@ -58,6 +62,7 @@ def campaign(tmp_path: Path) -> Path:
     rows.append(row(make_run(tmp_path, 201, 260.0, letter="A"), True, 7))  # wrong launcher
     rows.append(row(make_run(tmp_path, 202, 260.0, observe=True), False, 8))  # wrong params
     rows.append(row(make_run(tmp_path, 203, 260.0, verdict="FAIL"), True, 9))  # broken records
+    rows.append(row(make_run(tmp_path, 204, 260.0, observe=False, kills=3), False, 10))  # OOM
     spec = {"name": "pilot", "observe": [True, False], "configurations": {"S": "x"}}
     path = tmp_path / "campaign.json"
     path.write_text(json.dumps({"spec": spec, "runs": rows}))
@@ -71,6 +76,7 @@ def test_each_exclusion_has_its_reason(campaign: Path) -> None:
         "201": "manifest says configuration A, campaign says S",
         "202": "ran with observe True, campaign says False",
         "203": "validation verdict FAIL",
+        "204": "the kernel killed 3 process(es) at the memory limit: less work, maybe",
     }
 
 
@@ -131,8 +137,13 @@ def test_the_discord_headline(campaign: Path) -> None:
     from aeh.observe.reports.campaign.build import headline
 
     lines = headline(build_comparison(campaign)).splitlines()
-    assert lines[0] == "10 of 14 runs counted"
-    assert lines[1].startswith("S, config.json: Observation costs between")
+    assert lines[0] == "10 of 15 runs counted"
+    assert lines[1] == "excluded 200 (observe on): no wall_s.txt: the run did not finish"
+    assert lines[5] == (
+        "excluded 204 (observe off): the kernel killed 3 process(es) at the memory limit: "
+        "less work, maybe"
+    )
+    assert lines[6].startswith("S, config.json: Observation costs between")
 
 
 def test_runs_with_a_report_link_to_it(campaign: Path) -> None:

@@ -131,4 +131,5 @@ def test_the_command_writes_cost_profile_json(run: Path) -> None:
         "job_cpu_s": None,
         "mem_mb": 98304.0,
         "job_memory_peak_mb": None,
+        "job_oom_kills": None,
     }

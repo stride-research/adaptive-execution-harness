@@ -136,3 +136,11 @@ def test_outside_a_campaign_there_is_no_tag(sent: Sent, monkeypatch: pytest.Monk
     monkeypatch.delenv("AEH_RUN_OF", raising=False)
     discord.notify("hello")
     assert sent.payloads[0]["content"] == "hello"
+
+
+def test_the_verdict_embed_is_colored_by_the_verdict() -> None:
+    passed = discord.verdict_embed("PASS", "all 16 checks passed")
+    failed = discord.verdict_embed("FAIL", "no process killed for memory: the kernel killed 4")
+    assert passed["title"].endswith("Validation PASS") and passed["color"] == 0x57F287
+    assert failed["title"].endswith("Validation FAIL") and failed["color"] == 0xED4245
+    assert failed["description"].startswith("no process killed for memory")

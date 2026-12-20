@@ -15,7 +15,9 @@ Files written:
   the job cgroup's ``cpu.stat``: CPU used by every process of the job since it started
   (``usage_usec``), so one read at the end is the whole job's CPU; and ``cgroup_memory.peak``, the
   cgroup's ``memory.peak``: the most memory the whole job held at once, in bytes (anonymous memory
-  plus page cache, ``/dev/shm`` included, which is what counts against ``--mem``).
+  plus page cache, ``/dev/shm`` included, which is what counts against ``--mem``); and
+  ``cgroup_memory.events``, the cgroup's ``memory.events``: ``oom_kill`` counts the processes the
+  kernel killed because the job reached its memory limit.
 * ``errors.txt``: anything that could not be captured, one line per file, with the reason.
 
 Facts about this cluster a reader must respect (Slurm 24.11.5, job 44256, 2026-12-10):
@@ -47,7 +49,12 @@ from typing import Literal
 SLURM_DIR = "slurm"
 CGROUP_FILE = "cgroup_cpu.stat"
 MEMORY_FILE = "cgroup_memory.peak"
-_CGROUP_FILES = {CGROUP_FILE: "cpu.stat", MEMORY_FILE: "memory.peak"}  # saved as: cgroup name
+EVENTS_FILE = "cgroup_memory.events"
+_CGROUP_FILES = {  # saved as: cgroup name
+    CGROUP_FILE: "cpu.stat",
+    MEMORY_FILE: "memory.peak",
+    EVENTS_FILE: "memory.events",
+}
 _TIMEOUT_S = 30
 
 
@@ -75,23 +82,21 @@ def _scontrol(*args: str) -> tuple[str | None, str | None]:
     return done.stdout, None
 
 
-def _job_cgroup_file(
-    name: str = "cpu.stat",
+def job_cgroup_dir(
     own: Path = Path("/proc/self/cgroup"),
     root: Path = Path("/sys/fs/cgroup"),
-) -> tuple[str | None, str | None]:
-    """Read one file of the job's cgroup, e.g. ``cpu.stat`` or ``memory.peak``. Never raises.
+) -> tuple[Path | None, str | None]:
+    """Find the job's cgroup directory. Never raises.
 
     This process sits in ``.../job_<id>/step_<n>/user/task_<k>``; the job's own cgroup is the part
-    before ``/step_``, and it counts the CPU of every step and process of the job.
+    before ``/step_``, and it counts every step and process of the job.
 
     Args:
-        name: The cgroup file to read.
         own: This process's cgroup file (a parameter for tests).
         root: Where the cgroup tree is mounted (a parameter for tests).
 
     Returns:
-        ``(text, None)`` on success, ``(None, reason)`` otherwise.
+        ``(directory, None)`` on success, ``(None, reason)`` otherwise.
     """
     try:
         path = (
@@ -101,8 +106,29 @@ def _job_cgroup_file(
         return None, str(err)
     if "/step_" not in path:
         return None, f"not inside a Slurm job cgroup ({path})"
+    return root / path[: path.index("/step_")].lstrip("/"), None
+
+
+def _job_cgroup_file(
+    name: str = "cpu.stat",
+    own: Path = Path("/proc/self/cgroup"),
+    root: Path = Path("/sys/fs/cgroup"),
+) -> tuple[str | None, str | None]:
+    """Read one file of the job's cgroup, e.g. ``cpu.stat`` or ``memory.peak``. Never raises.
+
+    Args:
+        name: The cgroup file to read.
+        own: This process's cgroup file (a parameter for tests).
+        root: Where the cgroup tree is mounted (a parameter for tests).
+
+    Returns:
+        ``(text, None)`` on success, ``(None, reason)`` otherwise.
+    """
+    directory, why = job_cgroup_dir(own, root)
+    if directory is None:
+        return None, why
     try:
-        return (root / path[: path.index("/step_")].lstrip("/") / name).read_text(), None
+        return (directory / name).read_text(), None
     except OSError as err:
         return None, str(err)
 

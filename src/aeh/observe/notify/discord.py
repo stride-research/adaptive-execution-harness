@@ -29,6 +29,12 @@ _USER_AGENT = "Mozilla/5.0 (compatible; aeh-notifier/1.0)"
 _COLOR_START = 0x5865F2
 _COLOR_DONE = 0x57F287
 _COLOR_FAILED = 0xED4245
+_COLOR_WARN = 0xFEE75C
+_VERDICT = {  # verdict: (color, mark)
+    "PASS": (_COLOR_DONE, "\u2705"),
+    "WARN": (_COLOR_WARN, "\u26a0\ufe0f"),
+    "FAIL": (_COLOR_FAILED, "\u274c"),
+}
 _COLOR_CAMPAIGN = 0x9B59B6  # purple: campaign-level, never used by a run
 
 
@@ -144,6 +150,23 @@ def run_failed(*, job_id: str, error: str, out_dir: str | Path) -> None:
         ],
     }
     _post({"embeds": [embed]})
+
+
+def verdict_embed(verdict: str, detail: str) -> dict[str, Any]:
+    """The embed posted with a run's report: its validation verdict, colored, and why.
+
+    A run can finish and still FAIL (the kernel killed processes at the memory limit, a broken
+    trace, missing tasks), so the report's post, not the run-end embed, says whether it is usable.
+
+    Args:
+        verdict: ``PASS``, ``WARN`` or ``FAIL``, from ``report.json``.
+        detail: ``verdict_detail`` from ``report.json``: the failing (else warning) checks.
+
+    Returns:
+        The embed, for ``send_file(..., embeds=[...])``.
+    """
+    color, mark = _VERDICT.get(verdict, (_COLOR_WARN, "\u2753"))
+    return {"title": f"{mark} Validation {verdict}", "description": detail[:4000], "color": color}
 
 
 def campaign(title: str, description: str, path: str | Path | None = None, text: str = "") -> None:

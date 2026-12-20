@@ -67,3 +67,9 @@ def test_the_cost_profile_reports_memory_against_the_allocation() -> None:
     assert c.memory_allocated_mb.value == 98304.0
     assert c.memory_peak_mb.status.value == "not_collected"  # captured only from now on
     assert c.memory_peak_share.value is None
+
+
+def test_kills_at_the_memory_limit_are_counted(run: Path) -> None:
+    assert read_allocation(run).job_oom_kills is None  # not captured: unknown, never 0
+    (run / "slurm" / "cgroup_memory.events").write_text("oom 4\noom_kill 4\noom_group_kill 0\n")
+    assert read_allocation(run).job_oom_kills == 4

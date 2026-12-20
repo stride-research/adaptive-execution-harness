@@ -33,7 +33,9 @@ def main() -> None:
     if args.discord:
         if args.env_file:
             discord.load_env_file(args.env_file)
-        discord.send_file(html, about(data))
+        report = json.loads(data.read_text())
+        verdict = discord.verdict_embed(report["verdict"], report["verdict_detail"])
+        discord.send_file(html, about(data), embeds=[verdict])
 
 
 def about(report_json: Path) -> str:

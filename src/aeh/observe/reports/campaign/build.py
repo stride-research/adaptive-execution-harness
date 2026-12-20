@@ -10,11 +10,12 @@ from pydantic.dataclasses import dataclass
 from aeh.observe.reports.campaign.data import load_campaign
 from aeh.observe.reports.campaign.sections import SECTIONS
 from aeh.observe.reports.common.render import render_html
-from aeh.observe.reports.common.section import Section
+from aeh.observe.reports.common.section import Link, Section
 
 SCHEMA_VERSION = 1
 HTML_FILE = "comparison.html"
 JSON_FILE = "comparison.json"
+_LISTED = 5  # excluded runs named in the Discord headline
 
 
 @dataclass(frozen=True, config=ConfigDict(strict=True))
@@ -74,9 +75,22 @@ def write_comparison(
 
 
 def headline(comparison: Comparison) -> str:
-    """A few short lines for the campaign's Discord embed: runs counted, then each reading."""
+    """A few short lines for the campaign's Discord embed.
+
+    Runs counted, then each excluded run with whether it observed and why (at most ``_LISTED``),
+    then each reading.
+    """
     sections = {s.id: s for s in comparison.sections}
     runs = {t.label: t for t in sections["runs"].tiles}
     lines = [f"{runs['Counted'].value} of {runs['Runs'].value} runs counted"]
+    table = sections["runs"].tables[0]
+    col = {c.name: i for i, c in enumerate(table.columns)}
+    excluded = [r for r in table.rows if r[col["Counted"]] != "yes"]
+    for r in excluded[:_LISTED]:
+        job = r[col["Job"]]
+        job = job.text if isinstance(job, Link) else job
+        lines.append(f"excluded {job} (observe {r[col['Observe']]}): {r[col['Counted']]}")
+    if len(excluded) > _LISTED:
+        lines.append(f"and {len(excluded) - _LISTED} more excluded")
     lines += sections["overhead"].notes
     return "\n".join(lines)

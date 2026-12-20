@@ -11,7 +11,7 @@ Usage::
 
     v = Validation(run)
     v.verdict    # "PASS"
-    v.summary    # "all 15 checks passed"
+    v.summary    # "all 16 checks passed"
     v.section()  # section 10 of the report
 
 Example: a job killed mid-fold leaves payload starts without finishes, so "every payload start has
@@ -272,6 +272,28 @@ class Validation:
             if TaskEvent.PAYLOAD_FINISH in x.aeh_lifecycle
         ]
         cgroup_ok = a is not None and a.job_cpu_s is not None
+        kills = a.job_oom_kills if a else None
+        limit = f"{a.mem_mb / 1024:.0f} GiB " if a and a.mem_mb else ""
+        if kills is None:  # not captured: unknown, so a warning, never a pass
+            memory = _check(
+                "allocation",
+                "no process killed for memory",
+                ["memory.events not captured: kills at the memory limit are unknown"],
+                "",
+                severity="warn",
+            )
+        else:  # a stage may catch its process's death and go on, so a kill can hide in a PASS
+            memory = _check(
+                "allocation",
+                "no process killed for memory",
+                [
+                    f"the kernel killed {kills} process(es) at the {limit}memory limit (oom_kill):"
+                    " the run may have done less work than asked"
+                ]
+                if kills
+                else [],
+                "0 killed (memory.events)",
+            )
         return [
             _check(
                 "allocation",
@@ -297,6 +319,7 @@ class Validation:
                 f"all {len(gpu_finishes)} GPU payloads" if gpu_finishes else "no GPU task",
                 severity="warn",
             ),
+            memory,
         ]
 
 
