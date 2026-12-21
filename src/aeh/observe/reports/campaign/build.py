@@ -60,7 +60,8 @@ def write_comparison(
     html.write_text(
         render_html(
             f"Campaign {comparison.campaign}",
-            "Comparison of a campaign's runs from AEH: which runs count, and observation overhead.",
+            "Comparison of a campaign's runs from AEH: which runs count, S against A, and "
+            "observation overhead.",
             comparison.sections,
             False,
             comparison.schema_version,
@@ -92,5 +93,6 @@ def headline(comparison: Comparison) -> str:
         lines.append(f"excluded {job} (observe {r[col['Observe']]}): {r[col['Counted']]}")
     if len(excluded) > _LISTED:
         lines.append(f"and {len(excluded) - _LISTED} more excluded")
+    lines += sections["configurations"].notes
     lines += sections["overhead"].notes
     return "\n".join(lines)

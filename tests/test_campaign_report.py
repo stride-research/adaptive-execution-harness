@@ -5,6 +5,7 @@ example in sections/overhead.py), plus runs that must be excluded for each reaso
 """
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -117,7 +118,10 @@ def test_it_writes_both_files_next_to_campaign_json(campaign: Path) -> None:
     html, data = write_comparison(campaign)
     assert html.parent == campaign.parent and "Campaign pilot" in html.read_text()
     top = json.loads(data.read_text())
-    assert (top["schema_version"], [s["id"] for s in top["sections"]]) == (1, ["runs", "overhead"])
+    assert (top["schema_version"], [s["id"] for s in top["sections"]]) == (
+        1,
+        ["runs", "configurations", "overhead"],
+    )
 
 
 @pytest.mark.parametrize(
@@ -181,3 +185,58 @@ def test_observe_is_read_from_the_run_section(tmp_path: Path) -> None:
     run = make_run(tmp_path, 300, 260.0, observe=False)
     (run / "config.used.json").write_text(json.dumps({"science": {}, "run": {"observe": False}}))
     assert load_run(row(run, False, 1)).config_observe is False
+
+
+def real_run(root: Path, job: int, letter: str, wall: float, csv: str) -> dict:
+    """A copy of job 44594 (a real run with events) relabelled as one run of ``letter``."""
+    run = root / f"{job}_r0"
+    shutil.copytree(Path(__file__).parent / "fixtures" / "runs" / "44594", run)
+    (run / "wall_s.txt").write_text(f"{wall:.9f}\n")
+    (run / "manifest.json").write_text(json.dumps({"config": letter}))
+    (run / "config.used.json").write_text(json.dumps({"run": {"observe": True}}))
+    (run / "report.json").write_text(json.dumps({"verdict": "PASS"}))
+    (run / "slurm" / "cgroup_memory.events").write_text("oom 0\noom_kill 0\n")
+    (run / "qualifying_sequences.csv").write_text(csv)
+    return {
+        "job": str(job),
+        "configuration": letter,
+        "params": "config/config.debug.json",
+        "observe": True,
+        "rep": 1,
+        "results": str(run),
+    }
+
+
+def s_against_a(tmp_path: Path, a_csv: str = "seq,ddg\nAAA,1.0\n") -> Path:
+    rows = [
+        real_run(tmp_path, 1, "S", 191.4, "seq,ddg\nAAA,1.0\n"),
+        real_run(tmp_path, 2, "A", 140.9, a_csv),
+    ]
+    spec = {"name": "s-vs-a", "observe": [True], "configurations": {"S": "x", "A": "x"}}
+    path = tmp_path / "campaign.json"
+    path.write_text(json.dumps({"spec": spec, "runs": rows}))
+    return path
+
+
+def test_s_against_a_reports_the_difference_and_the_same_science(tmp_path: Path) -> None:
+    section = build_comparison(s_against_a(tmp_path)).sections[1]
+    tiles = {t.label: t for t in section.tiles}
+    assert section.status == "shown"
+    assert tiles["A - S"].value == round(100 * (140.9 - 191.4) / 191.4, 1)  # -26.4 %
+    assert "no interval" in tiles["A - S"].detail  # one run each
+    assert tiles["Same science"].value == "yes"
+    assert [t.title for t in section.tables][0] == "Cost and use of the allocation"
+    assert section.figures[0].kind == "timeline"
+
+
+def test_s_against_a_flags_different_results(tmp_path: Path) -> None:
+    section = build_comparison(s_against_a(tmp_path, a_csv="seq,ddg\nBBB,2.0\n")).sections[1]
+    assert {t.label: t for t in section.tiles}["Same science"].value == "NO"
+
+
+def test_welch_interval_needs_two_runs_of_each() -> None:
+    from aeh.observe.reports.campaign.sections.configurations import _difference
+
+    diff, half, df = _difference([185.0, 190.0], [135.0, 140.0])
+    assert diff == -50.0 and half is not None and df is not None
+    assert _difference([185.0], [135.0])[1] is None
