@@ -1,8 +1,10 @@
 """Configurations: S against A on the same params, what changed and where.
 
-Reads every counted, observing run of configurations S and A (it needs their events): wall time
-(``wall_s.txt``), the cost profile (allocated, used and idle CPU and GPU, average concurrency,
-memory peak) and each stage's span (its ``stage_event`` start and end, on the run's clock).
+Reads every counted, observing run of configurations S and A (it needs their events), through the
+individual report's ``load_run``: wall time (``wall_s.txt``), the cost profile (recomputed from
+``events/`` and ``slurm/`` by ``cost_profile``: allocated, used and idle CPU and GPU, average
+concurrency, memory peak) and each stage's span (its ``stage_event`` start and end, on the run's
+clock).
 
 The difference is ``A - S``: a negative wall time means A is faster. With two or more runs of each,
 its 95 % interval is Welch's (two independent groups, unequal variances), with the degrees of
@@ -204,7 +206,8 @@ def _cost_table(groups: dict[str, list[tuple[CampaignRun, RunData]]]) -> Table:
                     How(
                         "mean in A - mean in S",
                         f"{show(a, None)} - {show(s, None)} {unit}" if delta is not None else "",
-                        definition=f"From each run's cost_profile.json ({field}).",
+                        definition=f"{field}, recomputed from each run's events and slurm/ by "
+                        "cost_profile(), the function that writes cost_profile.json.",
                     ),
                 ),
                 round(100 * delta / s, 1) if delta is not None and s else None,
